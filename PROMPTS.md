@@ -27,3 +27,1843 @@ Each entry has this shape:
     - **Outcome:** what was built and what was kept
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
+
+## 2026-12-03 — Live provider checks: TCG API catalog, Grok photo reads, card-code cleanup, English-only scope
+
+### Transcript
+
+This session started from `HANDOFF.md`. The user's messages are copied word for word; prompts 2, 3, 5, 6 and 10 were pasted in. Claude's replies are the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls. Tool calls and raw tool output are left out. No API keys or image payloads appeared in the conversation.
+
+**1. User:**
+
+> Read HANDOFF.md and start the TCG API Free catalog test. Use TCGAPI_KEY from my local .env without printing it. Look up OP07-109 and show the matching printings, their IDs, and any prices and image links returned. Tell me whether pricing came with the search results or required a separate request. Record the result in docs/research/live-provider-checks.md.
+
+**Claude** (after the first script failed because `python` wasn't on the PATH):
+
+Python isn't on the PATH, so I'm retrying the same search script through `uv run`.
+
+**Claude:**
+
+The OP07-109 search worked and returned **11 separate printings**. **Prices came with the search results**, so no second request was needed. One request used, 99 of 100 left today. The key was read from `.env` and never printed or written anywhere.
+
+| `id` | `tcgplayer_id` | Printing (name suffix / set) | Market price (as of 2026-12-03) |
+|---|---|---|---|
+| 703552 | 545907 | (109): 500 Years in the Future | $0.57 |
+| 703664 | 545908 | (109) (Parallel): 500 Years in the Future | $15.36 |
+| 734091 | 656217 | (Reprint): Premium Booster -The Best- Vol. 2 | $0.73 |
+| 704647 | 564551 | (TR): Two Legends | $117.48 |
+| 746138 | 650706 | (Illustration Box Vol.3): Promo | $1.77 |
+| 747759 | 579983 | (CS 2024 Event Pack): Promo | none (only listing is $30,000) |
+| 1979802 | 649657 | (CS 25-26 Finalist Card Set 1): Promo | none |
+| 747978 | 649673 | (CS 25-26 Top Player Pack): Promo | none |
+| 748152 / 748046 / 748174 | 619592 / 619591 / 619590 | Championship 2024 World Final 1st / 2nd / 3rd: Promo | none |
+
+**Image links:** every row has one, in the form `https://product-images.tcgplayer.com/fit-in/400x400/<tcgplayer_id>.jpg`. For example, the parallel is `.../545908.jpg`.
+
+**Pricing:** each search row includes `market_price`, `low_price`, `median_price`, `market_price_as_of` and `price_updated_at`. Price history would be a separate call, but it wasn't needed.
+
+**What it shows:**
+- **The parallel and the reprint come back as their own rows.** Each has its own ID and price, so the regular ($0.57) and parallel ($15.36) don't share a price.
+- **Only the name tells the regular and the parallel apart.** Both have `rarity` SR and `printing` Foil. The match list needs to show the full name, set and image.
+- **6 of 11 rows have no market price.** Some of them still show a `low_price`, including one listing at $30,000. The app should show only `market_price` with its date, and "No price available" when it's missing.
+- **No graded prices came back,** which is what the research expected for the Free plan.
+
+I wrote all of this up as LC-01 in `docs/research/live-provider-checks.md`. It records the full table, findings and the §9.1 steps still to do: the other card numbers, repeating this search on a later day to check the IDs stay the same, a name search, and the Grok vision test. The raw response is saved in my scratch folder, without the key, at `C:\Users\NOAHEL~1\AppData\Local\Temp\claude\s\395677558592\scratchpad\op07-109.json`.
+
+You didn't say which OP07-109 printing you own, so this checks the catalog, not one of your cards. Before you `/clear`, I'll add this session to `PROMPTS.md`.
+
+**2. User:**
+
+> Continue the TCG API Free catalog test from LC-01 in docs/research/live-provider-checks.md.
+>
+> 1. Search for OP12-031. I expect it to be Tashigi. Confirm the name and show the matching printings, their IDs, sets, and any market prices and price dates returned. Check whether regular and parallel versions come back separately and whether pricing is included in the same response.
+> 2. Search by name for Tashigi and check whether OP12-031 appears. Note if the name search also returns Tashigi cards with other numbers.
+> 3. Open the image links for the regular and parallel printings of OP12-031, if available. Confirm that they load and show which artwork goes with each printing.
+>
+> Use TCGAPI_KEY from my local .env without printing it. Record the results and total API requests used in docs/research/live-provider-checks.md.
+>
+> Skip the next-day OP07-109 check for now. Record that ID stability across days is unverified and keep LC-01 as the baseline for a later check. Stop after the catalog checks so I can review them before we test Grok.
+
+**Claude** (between tool calls):
+
+Both searches done (3 API requests total so far today, 97 left). Now fetching the regular and alternate-art images from TCGplayer's CDN (not API requests).
+
+**Claude** (between tool calls):
+
+Images loaded. Recording the results now.
+
+**Claude:**
+
+OP12-031 is Tashigi, and the regular and parallel come back as separate rows. All three checks are recorded as LC-02 in `docs/research/live-provider-checks.md`. I've stopped here for your review, before any Grok testing.
+
+**1. Number search for OP12-031:** 6 rows, all named Tashigi (rarity R), in one request. Prices came in the same response, so no separate price request was needed. Every price is dated 2026-12-03.
+
+| `id` | `tcgplayer_id` | Name | Set | Market price |
+|---|---|---|---|---|
+| 705915 | 643760 | Tashigi | Legacy of the Master (Foil) | $0.16 |
+| 705982 | 643761 | Tashigi (Alternate Art) | Legacy of the Master (Foil) | $17.52 |
+| 2164235 | 706321 | Tashigi | ST-32 Starter Deck GREEN Roronoa Zoro (Normal) | $0.09 |
+| 686072 | 656646 | Tashigi (Zoro Deck) | Learn Together Deck Set | $0.21 |
+| 746413 | 657112 | Tashigi (Store Treasure Cup 2025) | Promo | $24.86 |
+| 747284 | 657114 | Tashigi (Treasure Cup 2025) | Promo | $80.00 |
+
+- **The parallel is labelled "(Alternate Art)" here.** On OP07-109 it was "(Parallel)", so the app can't rely on one fixed word to spot a parallel.
+- **Two rows are both named just "Tashigi":** the original and the ST-32 reprint. Only the set name and Foil vs. Normal tell them apart.
+
+**2. Name search for "Tashigi":** 38 rows on one page.
+- **OP12-031 is included:** all 6 rows came back with the same IDs.
+- **It also returned Tashigi cards with 9 other numbers,** plus "Smoker & Tashigi" (EB04-003). The results aren't sorted by number, so a name search would need grouping or a filter in the app.
+
+**3. Images:** all three links loaded (`image/jpeg`).
+- **Regular (643760):** standard frame, with Tashigi swinging her sword in the rain.
+- **Alternate Art (643761):** full-art, with Tashigi holding her katana upright and her glasses pushed up. It's clearly different from the regular.
+- **ST-32 reprint (706321):** I also checked this one, and it looks identical to the regular. When a reprint reuses the same art, the image can't tell them apart, so the set name has to be shown.
+- **All three images carry a large "SAMPLE" watermark,** because they're TCGplayer's stock product images.
+
+**Requests:** 3 of today's 100 in total: OP07-109, OP12-031 and "Tashigi". Image downloads don't count against the limit.
+
+**ID stability across days is unverified.** LC-01 is recorded as the baseline for a later check, and LC-02's rows can serve as a second one.
+
+**Two decisions for your review:**
+- Whether the match list should show name, set and printing together. I think it should, because neither the image nor the printing alone separates every row.
+- Whether the "SAMPLE" watermarked images are acceptable to show in the app.
+
+I'll add this session to `PROMPTS.md` before you `/clear`.
+
+**3. User:**
+
+> Run one end-to-end Grok and TCG API test using this local PNG photo:
+> "C:\Users\Noah Ellis\Downloads\Luffy-OP-Card.png"
+>
+> Use a small temporary Python script. Read XAI_API_KEY and TCGAPI_KEY
+> from the project's .env without printing either key or the image payload.
+>
+> Start with grok-4.3 if it is available to my account and supports image
+> input. If it isn't, stop and tell me which image-capable Grok model
+> you'd use instead.
+>
+> Send Grok the image contents as PNG without passing the filename or
+> giving it the expected answer. Ask it to read the printed card name
+> and number and report any field it can't read without guessing.
+>
+> Show me what Grok returned. If it read a card number, use that number
+> for one TCG API search. Show the matching names, sets, finishes, and
+> IDs so I can confirm my exact printing. If Grok can't read the number,
+> stop without substituting a known number.
+>
+> Record the model, result, request counts, and token usage (if reported)
+> in docs/research/live-provider-checks.md. Stop after this one photo.
+
+**Claude** (between tool calls):
+
+Grok `grok-4.3` is available, accepts images, and read **OP07-109 / Monkey.D.Luffy** with high confidence. Running the one TCG API search for that number.
+
+**Claude:**
+
+The photo worked end to end. Grok `grok-4.3` read **OP07-109, Monkey.D.Luffy**, and one TCG API search for that number returned 11 printings for you to pick from.
+
+`grok-4.3` is available to your account and lists image input, so I didn't need another model. Grok got only the PNG contents, with no filename or expected answer. Neither key nor the image contents were printed.
+
+**What Grok returned** (it took 16.3 s):
+```json
+{"readable": true, "card_number": "OP07-109", "card_number_confidence": "high",
+ "name": "Monkey.D.Luffy", "name_confidence": "high", "rarity_mark": null,
+ "colors": ["Red"], "parallel_hints": [], "language": "English",
+ "in_sleeve_or_toploader": false, "unreadable_reason": null, "unreadable_fields": []}
+```
+- **The answer came back in the exact field structure I asked for,** even with an image in the request. The research doc had flagged that as untested.
+- **Rarity came back empty, but Grok didn't list it as unreadable,** as I had asked. The app shouldn't rely on that list alone.
+- **Grok gave no hints that this is a special printing,** so it gave no help ranking the matches.
+
+**Token usage:** 932 input tokens (317 of them for the image), 71 output tokens and 842 reasoning tokens, about **$0.0033** in total. Most of the cost is Grok's hidden reasoning, not the image.
+
+**TCG API results for OP07-109.** Which one is yours?
+
+| # | `id` | `tcgplayer_id` | Name | Set | Finish |
+|---|---|---|---|---|---|
+| 1 | 703552 | 545907 | Monkey.D.Luffy (109) | 500 Years in the Future | Foil |
+| 2 | 703664 | 545908 | Monkey.D.Luffy (109) (Parallel) | 500 Years in the Future | Foil |
+| 3 | 734091 | 656217 | Monkey.D.Luffy - OP07-109 (Reprint) | Premium Booster -The Best- Vol. 2 | Foil |
+| 4 | 704647 | 564551 | Monkey.D.Luffy (TR) | Two Legends | Foil |
+| 5 | 746138 | 650706 | Monkey.D.Luffy (Illustration Box Vol.3) | Promo | Foil |
+| 6 | 747759 | 579983 | Monkey.D.Luffy (CS 2024 Event Pack) | Promo | Foil |
+| 7 | 1979802 | 649657 | Monkey.D.Luffy (CS 25-26 Finalist Card Set 1) | Promo | Foil |
+| 8 | 747978 | 649673 | Monkey.D.Luffy (CS 25-26 Top Player Pack) | Promo | Foil |
+| 9–11 | 748152 / 748046 / 748174 | 619592 / 619591 / 619590 | Championship 2024 World Final 1st / 2nd / 3rd Place | Promo | Normal |
+
+These are the same IDs as this morning's LC-01 search. That was the same day, though, so whether the IDs stay the same across days is still unverified.
+
+**Requests:** 2 to xAI (a model check and one image read) and 1 to TCG API, which makes 4 of 100 today.
+
+Everything is recorded as LC-03 in `docs/research/live-provider-checks.md`. Its pass/fail is waiting on your answer above. I've stopped after this one photo.
+
+**4. User:**
+
+> Mine is #4, Monkey.D.Luffy (TR) from Two Legends, ID 704647. Mark LC-03 as a pass. For the app, use Grok's card number to find candidates, show the catalog's printing details, and let me confirm the exact version. Grok missed the TR mark, so its rarity and color guesses shouldn't filter out any matches.
+
+**Claude:**
+
+I've marked LC-03 as a **pass** and recorded your design decision in the docs.
+
+- **LC-03 (`docs/research/live-provider-checks.md`):**
+  - **Result:** your card is #4, Monkey.D.Luffy (TR) from Two Legends, `id` 704647 (`tcgplayer_id` 564551). It was one of the 11 matches for the number Grok read.
+  - **The miss:** Grok returned no rarity, while the catalog says TR. Its color and special-printing hints didn't point to the TR either. If the app had filtered by Grok's rarity, it would have dropped your card.
+  - **Your decision:**
+    1. Use Grok's card number to find matches.
+    2. Show the catalog's printing details: name with suffix, set, rarity, finish and image.
+    3. You confirm the exact version.
+
+    Grok's rarity and color guesses never filter out a match; at most they help rank the list.
+- **Research report (`docs/research/one-piece-api-options.md`, §8):** I added the same flow under "Decisions supported", with a link to LC-03.
+
+**Still to do in this test (§9.1):**
+- Search the other cards you choose.
+- Repeat the searches on a later day to confirm the IDs stay the same.
+- Run more photos through Grok, including glare and similar-version cases.
+
+Nothing is staged or committed. I'll add this session to `PROMPTS.md` before you `/clear`.
+
+**5. User:**
+
+> Continue the Grok + TCG API photo testing from LC-03. Test these four local files:
+>
+> "C:\Users\Noah Ellis\Pictures\One Piece Card Test\Luffy Glare.jpg"
+> "C:\Users\Noah Ellis\Pictures\One Piece Card Test\Luffy-OP-Card.png"
+> "C:\Users\Noah Ellis\Pictures\One Piece Card Test\Nami.jpg"
+> "C:\Users\Noah Ellis\Pictures\One Piece Card Test\Tashigi.webp"
+>
+> Reuse the LC-03 test script and grok-4.3 so the results are comparable. Verify the files open locally, then send one independent Grok request per photo. If the WebP needs conversion, convert it to a temporary PNG and note that in the results.
+>
+> Read XAI_API_KEY and TCGAPI_KEY from my local .env. Keep the keys and image payloads out of the terminal output and logs. Send Grok only the image and the same reading instructions used in LC-03. Keep the filename, expected card name, number, and printing out of the request.
+>
+> For each photo, report the card name and number Grok read, its confidence, elapsed time, and token usage if available. If the number is readable, use exactly the returned number to search TCG API. Reuse the lookup results if another photo returns the same number. If the number is unreadable, record that and skip the lookup.
+>
+> Show the candidate printings with their names, sets, finishes, and IDs so I can confirm the exact matches. Leave exact-printing pass/fail pending wherever I still need to confirm. Report the glare result separately from the clear images. If a file or API request fails, record the error and continue with the remaining photos.
+>
+> Append the results and total requests to docs/research/live-provider-checks.md. Stop after this batch and leave everything unstaged.
+
+**Claude** (between tool calls):
+
+All four open. Note `Nami.jpg` is actually PNG data, so I'll send the MIME type from the real format, not the extension. Checking whether the Luffy PNG is the same file as LC-03's P-01:
+
+**Claude** (between tool calls):
+
+The original has moved, so I can't compare hashes. It has the same size (734,607 bytes) and dimensions as P-01, so it's probably the same image, but I'll record that as unconfirmed. Now updating the LC-03 script to send each file's real MIME type, keeping the prompt and settings identical:
+
+**Claude** (between tool calls):
+
+All four Grok calls returned HTTP 200. The WebP was sent as-is with no conversion, since Grok accepts `image/webp`. Two of the numbers include extra text (`"OP05-119 R2"`, `"OP01-016 R 1"`). As you asked, I'm searching with exactly what Grok returned:
+
+**Claude** (between tool calls):
+
+Both searches that used the extra text returned **0 rows**. I kept them as they were rather than substituting a cleaned number. Recording the batch now.
+
+**Claude:**
+
+All four photos went through Grok without errors, but only two of the TCG API searches found matches. On the other two, Grok returned extra text after the card number, and searching that text exactly returned 0 rows.
+
+All four opened locally. `Nami.jpg` is actually a PNG inside, so I sent it as PNG. The WebP was sent as-is with no conversion, and Grok accepted it. Each Grok request had the same instructions as LC-03 and only the image, with no filename or expected card. No keys or image data were printed or logged.
+
+**Clear images**
+
+| Photo | Grok read (number / name, confidence) | Time | Tokens (image / total) | Cost | TCG API search |
+|---|---|---|---|---|---|
+| Luffy-OP-Card.png | `OP07-109` / Monkey.D.Luffy, high | 14.2 s | 317 / 1,970 | $0.0028 | 11 rows, the same IDs as LC-03 |
+| Nami.jpg | **`OP01-016 R 1`** / Nami, high | 8.1 s | 515 / 1,900 | $0.0029 | **0 rows** |
+| Tashigi.webp | `OP12-031` / Tashigi, high | 10.1 s | 119 / 1,652 | $0.0028 | 6 rows, the same IDs as LC-02 |
+
+**Glare image**
+
+| Photo | Grok read | Time | Tokens (image / total) | Cost | TCG API search |
+|---|---|---|---|---|---|
+| Luffy Glare.jpg | **`OP05-119 R2`** / モンキー・D・ルフィ (Japanese), high, "in sleeve", hints: foil, holo, special illustration | 13.5 s | 1,446 / 3,315 | $0.0056 | **0 rows** |
+
+Grok didn't flag the glare at all. It reported the photo as readable, with high confidence on every field.
+
+**Tashigi candidates (OP12-031).** Which is yours?
+
+| `id` | `tcgplayer_id` | Name | Set | Finish |
+|---|---|---|---|---|
+| 705915 | 643760 | Tashigi | Legacy of the Master | Foil |
+| 705982 | 643761 | Tashigi (Alternate Art) | Legacy of the Master | Foil |
+| 2164235 | 706321 | Tashigi | ST-32 Starter Deck GREEN Roronoa Zoro | Normal |
+| 686072 | 656646 | Tashigi (Zoro Deck) | Learn Together Deck Set | Normal |
+| 746413 | 657112 | Tashigi (Store Treasure Cup 2025) | Promo | Foil |
+| 747284 | 657114 | Tashigi (Treasure Cup 2025) | Promo | Foil |
+
+**Luffy PNG candidates (OP07-109):** the same 11 rows as LC-03. This file matches P-01's size and dimensions, but the original has moved, so I couldn't confirm they're identical. Is it the TR again (704647)?
+
+**For Nami and the glare photo,** what are the true cards and printings? I've recorded both lookups as fails because the search didn't find them.
+
+**What the batch showed:**
+- **Grok sometimes adds the rarity to the card number** ("R 1", "R2"). It happened on 2 of 4 photos and made the exact search find nothing. The app should pull out just the `OP01-016` part before searching. I didn't run the cleaned numbers, since you asked for exact text only.
+- **Grok's confidence doesn't predict failure.** It said "high" on every field, including the glare photo and both broken numbers.
+- **The glare photo read as a Japanese card.** TCG API's catalog may not include Japanese printings even with a clean number. That's untested.
+
+**Requests:** 5 to xAI in this batch (one model check and 4 image reads, about $0.014) and 4 to TCG API. Today's totals are 8 of 100 TCG API requests and about $0.017 of Grok spending.
+
+Everything is in `docs/research/live-provider-checks.md` as LC-04, with the three printings still marked pending. Nothing is staged. I've stopped after this batch. The next step is your confirmations, then deciding whether to test the cleaned numbers. I'll add this session to `PROMPTS.md` before you `/clear`.
+
+**6. User:**
+
+> Keep LC-04's original results. As a follow-up, extract OP01-016 from OP01-016 R 1 and OP05-119 from OP05-119 R2. Run one TCG API search for each cleaned code using the existing Grok outputs. Check whether the Nami Romance Dawn parallel and the Japanese Luffy Secret Rare appear. Record card-code extraction and exact-printing match separately. If multiple valid card codes are present in a future scan, ask the user to confirm which one to search. Update docs/research/live-provider-checks.md and leave everything unstaged.
+
+**Claude** (between tool calls):
+
+Both cleaned searches returned candidates. Recording them as an LC-04 follow-up, with LC-04's original results left as they were:
+
+**Claude:**
+
+Cleaning the codes fixed both searches. **The Nami Romance Dawn parallel appears; the Japanese Luffy Secret Rare does not.**
+
+I reused the saved Grok outputs, so there were no new Grok requests, and LC-04's original results are unchanged. The follow-up is recorded as LC-04a in `docs/research/live-provider-checks.md`.
+
+**Card-code extraction (pass for both).** I applied a card-code pattern to Grok's saved answers:
+- "OP01-016 R 1" became **OP01-016**
+- "OP05-119 R2" became **OP05-119**
+
+Each had exactly one code. The Luffy PNG and Tashigi numbers were already clean.
+
+**Exact-printing match (one pass, one fail):**
+
+| Photo | Search | Rows | Your printing found? | Result |
+|---|---|---|---|---|
+| Nami | OP01-016 | 12 | Yes: **705293, Nami (Parallel), Romance Dawn**, $473.44 | **PASS** |
+| Luffy glare | OP05-119 | 10, all SEC | No. None of the rows is Japanese; they all look like English TCGplayer printings. | **FAIL: the catalog doesn't have this printing** |
+
+**What it shows:**
+- **The Nami parallel only stands out by its name and image.** It and the regular Nami (704952, $2.61) are both rarity R and Foil.
+- **Grok gave no sign that the Nami card is a parallel.** That backs up your rule that Grok's guesses never filter matches.
+- **Japanese cards aren't in TCG API's One Piece results.** This needs a decision from you. The app could let collectors save a Japanese card as "not in catalog", with no price. Or I could check whether TCG API has a separate Japanese One Piece catalog. I haven't checked yet.
+
+**Your multiple-code rule:** if a future scan has more than one valid card code, the app asks you which to search. If it finds none, it falls back to manual search. I recorded this in LC-04a and in the research report's decisions (§8), along with the open Japanese-card question.
+
+**Requests:** 2 to TCG API, which brings today to 10 of 100, and none to xAI.
+
+**Still pending:** your exact printings for the Luffy PNG (is it the TR, 704647, again?) and for Tashigi.
+
+Nothing is staged. I'll add this session to `PROMPTS.md` before you `/clear`.
+
+**7. User:**
+
+> Keep the card-code cleanup rule. Record Nami as a pass and glare Luffy as a code-recognition pass with the exact Japanese printing missing from the results. Scope the first version to English printings. If the correct printing isn't listed, offer manual search and require the user to confirm an exact match before saving. Leave broader Japanese catalog coverage unverified.
+
+**Claude:**
+
+I've recorded both results and your scope decisions.
+
+**`docs/research/live-provider-checks.md`, LC-04a:**
+- **Nami:** **PASS**. The Romance Dawn parallel (705293) was in the matches.
+- **Glare Luffy:** **code recognition PASS**, with the exact Japanese printing missing from the results. It's recorded as a gap in the catalog, not a vision or search failure.
+- **Decisions:**
+  - Keep the card-code cleanup rule.
+  - The first version covers English printings only.
+  - If the right printing isn't listed, the app offers manual search by name or number, and you must confirm an exact match before saving.
+- **Japanese coverage:** whether TCG API covers Japanese printings more broadly is unverified. The test showed only that one Japanese OP05-119 printing was missing from one search. I moved this out of "Still to do" and marked it out of scope for the first version.
+
+**`docs/research/one-piece-api-options.md`, §8:** the open Japanese-card question is now the English-only scope decision, with the manual-search and confirm-before-saving rules.
+
+**Still pending:** your exact printings for the Luffy PNG (is it the TR, 704647, again?) and for Tashigi. Repeating the searches on a later day to check the IDs stay the same is also still deferred.
+
+Nothing is staged. I'll add this session to `PROMPTS.md` before you `/clear`.
+
+**8. User:**
+
+> Confirmed my clear Luffy photo matches the Two Legends Treasure Rare, ID 704647. Mark it as an exact-printing pass in LC-04.
+
+**Claude:**
+
+I've marked the clear Luffy photo as an exact-printing **PASS** in LC-04, confirmed by you as 704647, Monkey.D.Luffy (TR), Two Legends.
+
+**Tashigi (OP12-031) is the only photo still pending.** It matched 6 printings:
+
+| `id` | Name | Set | Finish |
+|---|---|---|---|
+| 705915 | Tashigi | Legacy of the Master | Foil |
+| 705982 | Tashigi (Alternate Art) | Legacy of the Master | Foil |
+| 2164235 | Tashigi | ST-32 Starter Deck GREEN Roronoa Zoro | Normal |
+| 686072 | Tashigi (Zoro Deck) | Learn Together Deck Set | Normal |
+| 746413 | Tashigi (Store Treasure Cup 2025) | Promo | Foil |
+| 747284 | Tashigi (Treasure Cup 2025) | Promo | Foil |
+
+Which one is yours?
+
+Nothing is staged.
+
+**9. User:**
+
+> Confirmed my Tashigi photo matches Tashigi (Alternate Art), Legacy of the Master, Foil, ID 705982. Mark it as an exact-printing pass in LC-04.
+
+**Claude:**
+
+I've marked Tashigi as an exact-printing **PASS** in LC-04, confirmed by you as 705982, Tashigi (Alternate Art), Legacy of the Master, Foil. I also noted that Grok gave no sign it was an alternate art.
+
+That settles every photo in the batch:
+
+| Photo | Card code read | Exact printing |
+|---|---|---|
+| P-01, Luffy (LC-03) | Pass | **Pass** (704647, TR) |
+| P-03, Luffy (clear) | Pass | **Pass** (704647, TR) |
+| P-04, Nami | Pass after cleanup (the exact text found nothing) | **Pass** (705293, Parallel) |
+| P-05, Tashigi | Pass | **Pass** (705982, Alternate Art) |
+| P-02, Luffy (glare) | Pass after cleanup | **Japanese printing not in the results** (English-only scope) |
+
+Every English card ended up in the matches. **Grok never flagged any of the special printings** (TR, Parallel, Alternate Art), so your confirmation step is what picks the exact version.
+
+**Still open in `docs/research/live-provider-checks.md`:** repeating the searches on a later day to check the IDs stay the same. Broader Japanese coverage stays out of scope.
+
+Nothing is staged. I'll add this session to `PROMPTS.md` before you `/clear`.
+
+**10. User:**
+
+> Finish logging this API testing session in PROMPTS.md using the
+> instructions at the top of that file. Include LC-01 through LC-04a,
+> the card-code cleanup, the confirmed printings, and the English-only
+> scope decision. Note that the 90% accuracy target and cross-day ID
+> stability are still unverified.
+>
+> Then update HANDOFF.md for the next session. Link to the research
+> report and live-provider checks. The next step is the /prototype UI
+> comparison for My Collection. Include the three directions we agreed
+> on: Straw Hat Clean, Wanted Poster, and Ship's Log. Note that I'll
+> review the layouts before we write the PRD.
+>
+> Save both files, leave everything unstaged, and stop.
+
+**Claude:** Wrote this entry and updated `HANDOFF.md`. The reply that reports this was written after this entry was saved, so it isn't included here.
+
+### Summary
+- **Outcome:**
+  - Created `docs/research/live-provider-checks.md` and recorded these checks:
+    - **LC-01:** TCG API Free search for OP07-109. It returned 11 separate printings, each with its own ID and price.
+    - **LC-02:** OP12-031 search (6 rows) and "Tashigi" name search (38 rows across 10 numbers). The regular and alternate-art images both loaded.
+    - **LC-03:** end-to-end test of one photo with Grok `grok-4.3` and TCG API.
+    - **LC-04:** four-photo batch, one of them with glare.
+    - **LC-04a:** follow-up searches with cleaned card codes.
+  - **Pricing comes with the search results.** No separate price request is needed. Rows can have no `market_price`, and `low_price` can be an outlier (one was $30,000), so the app shows only `market_price` with its date.
+  - **Confirmed printings, all in the candidate lists:**
+    - P-01 and P-03: 704647, Monkey.D.Luffy (TR), Two Legends
+    - P-04: 705293, Nami (Parallel), Romance Dawn (found after code cleanup)
+    - P-05: 705982, Tashigi (Alternate Art), Legacy of the Master
+    - P-02 (glare): the code read correctly as OP05-119, but the Japanese Secret Rare wasn't in the English results
+  - **Decisions recorded** in LC-03, LC-04a and research report §8:
+    1. Search candidates by Grok's card number. Show the catalog's name, set, rarity, finish and image. The collector confirms the exact version.
+    2. Grok's rarity, colour and parallel guesses never filter candidates.
+    3. Pull the card code out of Grok's text before searching. If more than one valid code is found, ask the collector which to search. If none is found, fall back to manual search.
+    4. The first version covers English printings only. If the right printing isn't listed, offer manual search and require an exact-match confirmation before saving.
+  - **Usage:** 10 of 100 TCG API requests on 2026-12-03. 7 xAI requests (2 model checks and 5 vision reads, about $0.017 in total).
+  - **Still unverified:**
+    - **The 90% accuracy target.** Only 5 photos were run, against the planned 20–30.
+    - **Whether IDs stay the same across days.** The searches repeated the same IDs within one day only, and LC-01 and LC-02 are the baselines.
+    - **Broader Japanese catalog coverage.**
+  - No app code was written. Nothing was staged.
+- **Deviations:**
+  - The user skipped the next-day ID check and deferred it.
+  - The user ran Grok on single photos in stages, checking each before the next, instead of the full §7.1 photo set.
+  - In LC-04 the user asked for the exact Grok text to be searched. After the two failures, the user asked for a separate cleaned-code follow-up (LC-04a) and kept LC-04's original results.
+  - The user chose to record glare Luffy as a code-recognition pass with the printing missing from the results, rather than a fail. The user also scoped the first version to English printings instead of adding a "not in catalog" save or checking a Japanese catalog.
+- **Sideways:**
+  - The first script run failed because `python` isn't on the PATH. It was rerun with `uv run --no-project python`.
+  - `Nami.jpg` contains PNG data. The LC-03 script hard-coded `image/png`, so before LC-04 it was changed to detect the MIME type from the file's signature. This is recorded in LC-04.
+  - The LC-03 photo had moved from `Downloads` by the time of LC-04, so the clear Luffy PNG couldn't be confirmed identical to P-01 by hash. It matched by size and dimensions, and the user confirmed the printing.
+  - Grok returned extra rarity text in `card_number` for 2 of 4 photos while reporting "high" confidence, and the exact-text searches found nothing. LC-04a fixed this with code cleanup.
+  - In LC-03 Grok returned `rarity_mark: null` without listing it in `unreadable_fields`. It never flagged a special printing (TR, Parallel, Alternate Art).
+  - The test scripts were kept in the session scratchpad, outside the repo, and aren't saved in the project.
+
+## 2026-12-01 — API research: handoff, log cleanup, provider report and revision
+
+### Transcript
+
+This session started after /clear. The user's messages are copied word for word. Claude's replies are the visible replies, copied word for word. Tool calls are left out, and so is the background research agent's own work: its findings reached the user only through Claude's reply to prompt 3.
+
+**1. User:**
+
+> Read CLAUDE.md and the December 1 /grill-me entry in PROMPTS.md. Use the confirmed decisions and test criteria there to write a short HANDOFF.md for the API research session. Link back to PROMPTS.md, list the open questions about vision, catalog, and pricing providers, and suggest /research as the next step. Wait for me before starting research.
+
+**Claude:**
+
+I wrote `HANDOFF.md` at the repo root and haven't started any research. It isn't staged or committed.
+
+It covers:
+- **Context:** links to `CLAUDE.md` and the December 1 entry in `PROMPTS.md`, and names the interview questions that matter most for research (Q5, Q6, Q7, Q9, Q11 and Q14).
+- **Confirmed decisions that limit the provider choice:**
+  - Vision only needs to get the exact variant into the list of matches. The collector picks the exact version.
+  - Each collection entry is a variant plus its grade.
+  - Confirmed card details and prices are saved locally.
+  - Photos are scanned and then thrown away.
+  - There's an explicit demo mode, so the app runs without API keys.
+  - No scraping, free options come first, and you see the cost and coverage of any paid option before we choose.
+- **Test criteria:**
+  - Use 20–30 photos kept outside the repo.
+  - A pass means the exact variant appears in the matches, with a target of at least 90% on clear photos.
+  - Every miss gets one of three causes: the AI misread the card, the catalog lacked that version, or the search didn't show it.
+  - Pricing is checked on about 10 cards, including same-number regular and parallel pairs.
+- **Open questions:** five each for vision, catalog and pricing.
+- **Next steps:** the research notes go in `docs/research/`, which is my suggestion because the repo has nowhere for notes yet. `/research` is the next skill to run, followed by `/prototype`, `/to-prd` and `/prd-to-plan`.
+
+You should know about a problem in the December 1 entry in `PROMPTS.md`. It's now a raw terminal paste of the whole session. That paste includes my earlier condensed version of the entry as an edit output (around lines 1126–1526). It ends with the API error from your "redo the entry" request (lines 1561–1586). The entry also no longer has a `### Summary` section in the log's standard format, though a decision summary sits inside that embedded edit output. I left the file as it is. Tell me if you want that cleaned up before research.
+
+Run `/research` when you're ready.
+
+**2. User:**
+
+> Clean up the December 1 /grill-me entry in PROMPTS.md. Keep one chronological copy of the visible interview under ### Transcript. Remove the duplicated condensed log embedded in the terminal edit output. Restore ### Summary with Outcome, Deviations, and Sideways. Under Sideways, note that Opus blocked the request to rewrite the log and I used /export to recover the transcript. Leave the other entries and HANDOFF.md alone, and leave everything unstaged.
+
+**Claude:**
+
+I've cleaned up the December 1 entry in `PROMPTS.md`. The file went from 1,586 lines to 1,219. Nothing is staged, and `HANDOFF.md` and the instructions at the top of the file weren't touched.
+
+- **Transcript:** I renamed `### Prompts` to `### Transcript`. The interview appears once, in order, from the start of the session through the blocked rewrite request and its error message.
+- **Duplicate removed:** I deleted the ~400 lines of the condensed log that were embedded in the edit output. The two-line `● Update(PROMPTS.md) ⎿ Added 124 lines` marker stays so the order of events is still clear.
+- **Summary restored:** `### Summary` now has Outcome, Deviations and Sideways.
+  - **Deviations:** I added that you asked for the full transcript instead of my condensed replies.
+  - **Sideways:** I removed the old "replies are condensed" note. In its place, it now says that Opus 5.5's safeguards blocked the request to rewrite the log, that you recovered the transcript with `/export`, and that this session removed the duplicate.
+
+The transcript is still the raw terminal paste. Markdown viewers may show its indented lines oddly, as lists or code blocks. I can wrap it in a ```` ```text ```` block so it shows exactly as pasted.
+
+**3. User:**
+
+> /research Read HANDOFF.md and refer to the December 1 /grill-me entry in PROMPTS.md as needed. Research the APIs for the One Piece Card Collection Tracker.
+>
+> - Vision: Start with xAI Grok as my preferred option for reading the card name and number from a photo. Compare it with one backup. Check image support, cost, available speed data, photo retention, and whether uploads are used for training. Recommend what to test against our goal of showing the exact variant in the matches for at least 90% of clear photos.
+> - Card data: Prioritize one API that handles both catalog search and pricing. Check whether it supports search by name or card number, returns separate records for regular, parallel, and reprint versions that share a number, and allows us to store card details and display images.
+> - Pricing: Check whether that same API offers ungraded and graded prices for the exact variant. Verify grade coverage, how recent the prices are, and whether we can display them. Start with free options. Recommend a separate pricing API only if it fills a clear gap, and report the cost and coverage of any paid option before we choose.
+>
+> Save one report at docs/research/one-piece-api-options.md. Cite primary sources, recommend a shortlist, and separate verified findings from what still needs testing with real cards. Stop after writing the report and remind me to switch Claude Code from Auto back to manual mode.
+
+**Claude** (after loading the /research skill and starting a background research agent):
+
+The research is running in the background now. It will save one report to `docs/research/one-piece-api-options.md`, which is a new folder since the repo had nowhere for notes yet.
+
+The research covers:
+- **Vision:** xAI Grok first, compared with one backup the agent will choose and justify. For both, it's checking image support, cost, speed data, how long uploaded photos are kept, and whether they're used for training. It will also write a test plan for the goal of showing the exact variant in the matches for at least 90% of clear photos.
+- **Card data:** one API to cover both catalog search and pricing. It's checking search by name and card number, whether regular, parallel and reprint versions that share a number come back as separate records, and whether we're allowed to store card details and display images.
+- **Pricing:** the same API first. It's checking whether that API has ungraded and graded prices for the exact variant, which grades it covers, how recent the prices are, and whether we can display them. Free options come first. A separate pricing API will be suggested only if it fills a clear gap, and any paid option will come with its cost and coverage for you to decide.
+
+The report will separate what the providers' documentation confirms from what still has to be tested with your real cards. Nothing will be staged or committed. I'll summarize the results when it finishes.
+
+Remember to switch Claude Code from Auto back to manual mode.
+
+**Claude** (after the agent finished):
+
+The research report is saved at `docs/research/one-piece-api-options.md`. I checked that the file is there and covers all the sections you asked for, but I haven't checked its facts against the sources myself. Every claim in it links to its source, with a date of December 1. Nothing is staged or committed.
+
+**Suggested providers:**
+- **Vision:** xAI Grok `grok-4.3` first. It costs $1.25 per million input tokens and $2.50 per million output tokens. xAI says it doesn't train on API data unless you give permission. It keeps uploads for 30 days, and a team admin can turn on zero retention. The backup is Claude Haiku 5.5, at under $0.001 per photo and no training by default. Gemini was left out because its free tier uses your inputs to improve Google's products, which conflicts with your photo privacy decision.
+- **Card data and ungraded prices:** TCG API (tcgapi.dev), free plan. It allows 100 requests a day and searches by name or card number (like `OP01-060`). Its docs say parallels and alt arts are separate products, each with its own price and date.
+- **Graded prices:** no free source that allows display was found. The app would show "No graded estimate available" for now.
+
+**Paid options for graded prices** (nothing has been chosen):
+- **TCG API Pro, $49.99/month:** PSA, BGS, CGC and other grades, including half grades, using the same card IDs. It also comes with a commercial licence.
+- **Scrydex, $29/month:** the cheapest, but its terms weren't checked. It also groups variants under the card number, so reprints may not be kept apart.
+- **JustTCG, $19–$149/month:** graded prices are still in beta, and the docs don't say which plans include them.
+- **PriceCharting, $49/month:** showing its prices in an app needs separate written permission. Not recommended.
+
+TCGplayer and Cardmarket aren't accepting new API applications.
+
+**Decisions for you:**
+1. **Deleting cached cards:** TCG API's terms require deleting cached card records within 30 days of cancelling. That works against keeping saved collections usable when a provider is unavailable. Is that acceptable?
+2. **Free plan conditions:** the app must be non-commercial, and the account holder must be 18 or older.
+3. **Graded prices:** pay for a plan, or keep showing "No graded estimate available"?
+4. **Photo test credits:** is a small credit purchase OK? Claude's minimum is $5, and Grok may also need prepaid credit.
+5. **TCG API's own scanner:** should it be tested on the same photos for comparison? It gives 25 free scans, then costs about 1–2¢ per scan.
+
+**Still needs testing with real cards:**
+- Whether each One Piece parallel and reprint has its own stable ID. No example record was available without a key.
+- Whether same-number pairs get separate prices in practice.
+- How many tokens Grok counts per image, and how fast it is.
+- Whether the card image links work when shown in the app.
+- Accuracy with glare, sleeves and angles, and whether each model says "can't read" instead of guessing.
+
+**Source problems:**
+- xAI's enterprise FAQ couldn't be loaded, and xAI's docs now name "SpaceXSI" as the operator, so who is behind the terms needs confirming.
+- The page saying parallels are separate products is on a different web address from tcgapi.dev.
+- TCG API's own pages disagree on how often prices update: daily or every 3 days.
+
+I've stopped here. Please switch Claude Code from Auto back to manual mode.
+
+**4. User:**
+
+> Tighten up the research report before we pick a provider. Cite tcgapi.dev's own documentation for its variant claims, and mark anything from a different site as unverified for TCG API. Explain what our app could still show after cancellation and identify one alternative catalog with clearer retention terms. Keep Grok as the first vision candidate and graded pricing unavailable for now. End with a small test plan for same-number regular, parallel, and reprint cards, and list any costs before we approve them.
+
+**Claude** (after a safety classifier stopped one response partway through the edits; see Sideways):
+
+I'm finishing the last part of the report: the open questions, the same-number test plan and the costs.
+
+**Claude:**
+
+Now updating the sources list.
+
+**Claude:**
+
+I've revised `docs/research/one-piece-api-options.md`. Nothing is staged.
+
+- **TCG API's variant claims now cite its own site.** The `tcgapi.dev` One Piece page says parallel, alt art, SP and manga rare printings are "tracked as separate products" with their own prices. The `pages.dev` copy is marked unverified and nothing relies on it. Its docs don't say whether each printing has its own stable ID or how reprints appear, so the report marks both as needing a test.
+- **Price refresh conflict is settled:** TCG API's home page says One Piece prices and sales refresh daily. "Every 3 days" applies to other games.
+- **What the app could still show after cancelling TCG API (§4.5):**
+  - **Kept:** accounts, each entry's quantity and grade, trades, chat messages, listings and offers.
+  - **Removed within 30 days, and no longer shown from the day you cancel:** card names, numbers, sets, image links and prices copied from TCG API.
+
+  So collections would still work, but cards could show up unnamed. A provider outage is different: while the subscription is active, the app can show its saved copies.
+- **Questions only TCG API can answer:**
+  - Whether card IDs count as "your own catalog mappings", which the terms let you keep.
+  - Whether card names and numbers read from the collector's own photo count as your own data.
+  - Whether the Free plan counts as an "active subscription".
+- **Alternative with clearer retention terms (§4.6):** JustTCG on a paid plan, $19/month. Its terms set no deletion deadline. But you can't show the data to other people after you stop paying, it has no card images, and its free tier gives no rights to store or display data. So its terms are clearer, not more generous. I still recommend TCG API Free.
+- **Other catalogs checked:**
+  - Scrydex's terms say nothing about storing data, showing it, or card images.
+  - API TCG publishes no terms that I could find.
+  - The One Piece card data on GitHub is copied from Bandai's site without permission, which our no-scraping rule excludes.
+- **Unchanged as you asked:** Grok stays the first vision candidate, and graded pricing stays unavailable. The paid graded options are now listed for reference only.
+
+**Test plan (§9.1):** use about 5 of your own cards: 2 same-number regular/parallel pairs and 1 reprint. For each card:
+- Search TCG API by card number. Check that every version comes back as its own row with its own price.
+- Run the same search the next day and check that the IDs haven't changed.
+- Search by name.
+- Run a clear photo through Grok and check that the exact version shows up in the matches.
+
+This uses fewer than 25 requests, well under the free limit of 100 a day.
+
+**Costs to approve (§9.2):**
+
+| Item | Cost |
+|---|---|
+| TCG API Free | $0 |
+| Grok prepaid credit | Minimum not confirmed. Testing itself should cost well under $1. |
+| Claude credit, only if Grok misses 90% on clear photos | $5 minimum |
+| TCG API's scanner, optional comparison | 25 free scans, then $0.02 each |
+| JustTCG | $19/month, not proposed |
+| Graded pricing | $29–$49.99/month, not proposed |
+
+Sources from today's search:
+- [nemesis312/OnePieceTCGEngCardList](https://github.com/nemesis312/OnePieceTCGEngCardList)
+- [coko7/vegapull](https://awesome.ecosyste.ms/projects/github.com%2Fcoko7%2Fvegapull)
+- [optcgapi.com](https://optcgapi.com)
+
+**5. User:**
+
+> Before we pause, log this research session in PROMPTS.md using the instructions at the top of that file. Then run /handoff to update HANDOFF.md.
+>
+> The next session will start with the TCG API Free catalog test. Keep Grok as our first vision candidate for later, once I have the key and sample photos ready. Note that the live tests are still pending and link to docs/research/one-piece-api-options.md.
+>
+> Save both files and leave everything unstaged.
+
+**Claude:** Wrote this entry and updated `HANDOFF.md`. The reply that reports this was written after this entry was saved, so it isn't included here.
+
+### Summary
+- **Outcome:**
+  - Wrote `HANDOFF.md` for the research session.
+  - Cleaned up the December 1 /grill-me entry: it now has one transcript, no duplicate condensed log, and a restored Summary.
+  - Created `docs/research/one-piece-api-options.md` with a background research agent, then revised it.
+  - Shortlist:
+    - **Vision:** Grok `grok-4.3` first, Claude Haiku 5.5 as the backup.
+    - **Catalog and ungraded prices:** TCG API Free.
+    - **Graded prices:** unavailable for now.
+  - The revision added:
+    - TCG API variant claims cited from tcgapi.dev
+    - what the app could show after cancelling (§4.5)
+    - JustTCG as the alternative with clearer retention terms (§4.6)
+    - the settled refresh rate
+    - a same-number variant test and costs to approve (§9)
+  - No live tests have run. No code was written. Nothing was staged.
+- **Deviations:**
+  - The user chose Grok as the preferred vision provider before research.
+  - The user asked for a tighter report before picking a provider: tcgapi.dev's own citations, the cancellation effects, one alternative catalog, and costs before approval.
+  - The user decided graded pricing stays unavailable for now.
+  - The next session starts with the TCG API Free catalog test. The Grok test waits for a key and sample photos.
+- **Sideways:**
+  - The first draft of the report cited a `tcgapi-site.pages.dev` page for TCG API's variant claims. The user asked for tcgapi.dev's own documentation. The same claim was found on `tcgapi.dev/games/one-piece-card-game`, and the mirror was marked unverified.
+  - The first draft reported TCG API's refresh rate as "daily or every 3 days". The revision settled it from tcgapi.dev's home page: daily for One Piece.
+  - During the revision, a safety classifier stopped one of Claude's responses partway through. One interrupted edit could have left the open-questions list broken. Claude checked the file, found the edit hadn't applied, and redid that change.
+  - Section references to JustTCG's terms (§7.1, §9.3) clashed with the report's own section numbers. They were relabeled "Terms §…".
+  - `/handoff` is a skill only the user can start, so Claude followed `.claude/skills/handoff/SKILL.md` directly to update `HANDOFF.md`.
+  - Claude did not check the research agent's first-draft facts itself. The revision re-checked TCG API's variant, refresh and licensing claims, and the JustTCG, Scrydex and API TCG terms. The xAI, Anthropic and Google findings come from the agent's draft and were not re-checked.
+
+## 2026-12-01 — /grill-me design interview: trades, reservations, API test criteria, UI direction
+
+### Transcript
+
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~\cidm3312\one-piece-card-tracker
+
+
+❯ /grill-me I’m building a One Piece Card Collection Tracker for my final       
+  project. I want collectors to upload a photo of a card and have an AI API     
+  read details like the card name and number. The app will use those details to 
+  search a card catalog and show possible matches. Collectors can also search   
+  the catalog manually by name or card number. Either way, they’ll confirm the  
+  exact version before saving it to their private collection. I also want to    
+  show estimated prices for that version when available, including prices for   
+  ungraded and already-graded copies. I still need to research which APIs can   
+  handle each part.                                                             
+                                                                                
+  I also want people to be able to list any card they own for a one-for-one     
+  trade, even if it’s their only copy. Once an offer is accepted, the two       
+  people can use a private chat to work out a meetup or shipping. After both    
+  people confirm they got their cards, the app should remove one copy of the    
+  card each person gave and add one copy of the card they received.             
+                                                                                
+  For the UI, I want it to feel like One Piece even without the card art. I’m   
+  thinking red, white, and a tan like Luffy’s straw hat, with some fun details  
+  while keeping the app clean and easy to use. We can try different looks when  
+  we get to the prototype.                                                      
+                                                                                
+  Ask me questions one at a time to help me figure out the decisions I still    
+  need to make before building. I especially want to work through how to handle 
+  a canceled trade, how to prevent the same copy from being traded twice, and   
+  what I need to test before choosing the APIs.                                 
+
+● Skill(grill-me)
+  ⎿  Loaded skill
+
+  Read 1 file (ctrl+o to expand)
+
+● No code exists yet, and CLAUDE.md already settles some rules: copies are
+  reserved when an offer is accepted, the listing then closes to other offers,
+  and each side trades one copy. So I'll start with the decisions those rules
+  depend on. Your three focus areas are trades, double-trading and API testing.
+  Trades come first because they're the hardest to change once the database
+  exists.
+
+  ---
+
+  Question 1: How does the app know how many copies are "free"?
+
+  What this settles: Your collection stores each exact variant once, with a
+  quantity (for example, "OP01-001 Luffy, alt art × 2"). It does not store each
+  physical copy separately. When a trade is accepted, one copy is reserved. The
+  app needs one reliable answer to "how many copies can this person still trade
+  or remove?" Stopping double trades and handling cancellations both build on
+  this answer.
+
+  Options:
+
+  A. Store a reserved number on the collection entry. The entry holds quantity =
+  2, reserved = 1, and the free count is quantity − reserved. Checks are simple
+  and fast. The downside is that every accept, cancel and complete must update
+  this number correctly. If one code path forgets, the number drifts and nothing
+  in the database shows that it's wrong.
+
+  B. Calculate reservations from the trades. The entry stores only quantity. The
+  free count is quantity minus the number of accepted, not yet completed or 
+  canceled trades that use this entry. Cancelling only means changing the
+  trade's status, and the reservation goes away by itself. Nothing can drift.
+  The downside is a slightly more complex query, and you still need a database
+  lock during acceptance so two acceptances at the same moment can't both pass
+  the check.
+
+  C. Track each physical copy as its own row. Each card you own is one row, and
+  a trade points at a specific row. This matches "this copy" exactly. The
+  downside is that it fights the "quantity" design in your requirements and
+  makes adding, removing and displaying cards much more work.
+
+  My recommendation: B. The trades become the only record of what is reserved.
+  That makes cancellation almost free: change the status and the copy is free
+  again. It also removes a whole class of "the counter got out of sync" bugs,
+  which are hard for a beginner to find. During acceptance, the app would lock
+  both collectors' collection entries with Django's select_for_update() inside a
+  transaction, recheck the free count, and then mark the trade accepted.
+
+  Does B work for you, or do you lean toward another option?
+
+✻ Cogitated for 22s · done 2:05 PM
+
+❯ B works for me. Only accepted trades that are still in progress should        
+  reserve a copy. Use the same free-copy rule when accepting a trade or         
+  removing a card. Since we’re planning to use SQLite, figure out how we’ll     
+  prevent two requests from using the last free copy at the same time.          
+
+● Agreed. Only accepted trades that haven't been completed or canceled reserve a
+  copy, and the same free-copy check runs when accepting a trade and when
+  removing a card.
+
+  How we'll stop two requests from taking the last free copy on SQLite
+
+  select_for_update() doesn't help here. On SQLite, Django silently ignores it,
+  because SQLite can't lock single rows. It locks the whole database for
+  writing, and only one request can hold that write lock at a time. So the job
+  is to make sure a request takes the write lock before it reads the free count:
+
+  1. Start every transaction in "immediate" mode. In settings.py, set "OPTIONS":
+     {"transaction_mode": "IMMEDIATE", "timeout": 20}. This setting needs
+     Django 5.1 or newer. Each transaction.atomic() block then takes the write
+     lock at the very start. If two requests try to accept at the same moment,
+     the second one waits (up to 20 seconds) until the first finishes. It then
+     reads the updated count, sees zero free copies, and is turned down with a
+     clear message. Without this setting, both requests could read "1 free", and
+     the second would crash with database is locked instead of getting a clean
+     refusal.
+  2. Do the check and the change in one transaction. Inside one atomic() block,
+     the app counts free copies for both cards, refuses if either count is below
+     1, and otherwise marks the trade accepted. Removing a card uses the same
+     helper function, so both paths follow the same rule.
+  3. Only change a trade's status if it's still in the expected state. For
+     example: Trade.objects.filter(pk=id, 
+     status="pending").update(status="accepted"). Django reports how many rows
+     changed. If that number is 0, someone else already changed the trade, and
+     this request stops. The same pattern later makes "complete trade" run only
+     once, even on a retry.
+  4. Add a database rule as a final safety net: quantity can never go below 0.
+
+  For testing: normal Django tests can't run two requests at exactly the same
+  moment. They will check the parts that make this safe: the free-copy check,
+  the "already accepted" refusal from step 3, and the quantity rule. A live test
+  with two requests at once can go in the verification notes.
+
+  ---
+
+  Question 2: Who can cancel an accepted trade, and until when?
+
+  What this settles: After an offer is accepted, both copies are reserved, but
+  the cards haven't been exchanged yet. People will back out, stop replying, or
+  disagree about whether a card arrived. Because of the design in Question 1,
+  canceling only changes the trade's status, and both reservations disappear
+  automatically. What's left to decide is who is allowed to cancel and when.
+
+  Options:
+
+  A. Either person can cancel at any time before the trade is completed. This is
+  the simplest rule, and nobody gets stuck. The downside: if one person has
+  already marked their card as received, the other could still cancel. The app
+  would then show both collections as if nothing happened, even though a card
+  really changed hands.
+
+  B. Both people must agree to cancel. This is fair, but one person who stops
+  replying can block the other forever, and both copies stay reserved and can't
+  be used.
+
+  C. Either person can cancel alone until someone confirms receipt. After that, 
+  cancellation is closed. Before any card is confirmed as received, nothing has
+  physically happened, so letting one person walk away is safe. Once someone
+  says "I got the card," the trade can only move toward completion. That keeps
+  the app from contradicting what actually happened. The downside: if a card is
+  lost in the mail after the other person confirmed, the app can't fix it. That
+  becomes a documented known limitation.
+
+  My recommendation: C. It guards against the person who stops replying, which
+  is the most common problem, and keeps the records honest about cards that
+  already moved. The cancel button would also ask for a short reason, posted in
+  the trade's chat so the other person can see why. When a trade is canceled,
+  its chat would stay readable to both people but no longer accept new messages.
+
+  Does C work for you? And should a person be able to undo a mistaken "I
+  received it" click before the other person confirms?
+
+✻ Worked for 26s · done 2:07 PM
+
+❯ I like C, but either person should only be able to cancel on their own before 
+  either card is marked shipped, handed over, or received. Cancellation should  
+  release both reservations and leave the chat readable with a short            
+  cancellation reason. Let someone undo their own receipt confirmation before   
+  both people confirm, but keep cancellation locked if a card was already       
+  shipped or handed over. After both people confirm, the app updates both       
+  collections. Lost shipments and disputes can be a documented limitation for   
+  this version.                                                                 
+
+● Locked in:
+  - Either person can cancel on their own only while no card has been marked
+    shipped, handed over, or received.
+  - Canceling releases both reservations and posts a short reason. The chat
+    stays readable but takes no new messages.
+  - Each person can undo their own receipt confirmation until both have
+    confirmed.
+  - When both have confirmed, the swap happens once, in one transaction.
+  - Lost shipments and disputes go in the documented known limitations.
+
+  Your answer adds a new step, "shipped or handed over." That step needs its own
+  rules, so it's the next question.
+
+  ---
+
+  Question 3: How does the "sent" step work for each person?
+
+  What this settles: Each person in a trade now has two moments: I sent (or 
+  handed over) my card, and I received their card. We need to decide how the app
+  records those moments and in what order they're allowed. The goal is to avoid
+  gaps such as: someone marks "received," nobody marked "sent," then they undo
+  the receipt, and suddenly cancellation is open again.
+
+  Options:
+
+  A. Two separate steps per person, and "received" requires the other person's 
+  "sent." Each person gets a "Mark my card sent / handed over" button and an "I
+  received their card" button. The app only lets you confirm receipt after the
+  other person has marked their card sent. "Sent" can't be undone. Since every
+  receipt comes after a "sent" mark, undoing a receipt can never reopen
+  cancellation, and the lock rule stays simple: any "sent" mark means no 
+  canceling. For an in-person meetup, both people tap "handed over" and then
+  "received." That's one extra tap each.
+
+  B. Two separate steps, in any order. People can mark "received" without the
+  other person having marked "sent." This is more flexible for meetups, but you
+  need an extra rule for what happens when a receipt is undone and no "sent"
+  mark exists. That edge case is easy to get wrong.
+
+  C. One step: "received" also means "the other card was sent." No separate
+  "sent" button. This is the simplest interface, but the person shipping has no
+  way to lock cancellation once their card is in the mail. The other person
+  could still cancel while the card is on its way, which is the main risk you
+  want to block.
+
+  My recommendation: A. It protects the person who ships first, and the rules
+  stay easy to explain and test. In the database, each person gets two time
+  fields, such as sent_at and received_at. These can show in the trade page's
+  timeline ("Noah shipped Dec 3"). The same "only change it if it's still in the
+  expected state" pattern from Question 1 stops double clicks.
+
+  Does A work for you? Should a mistaken "sent" click be permanent as I
+  suggested, or can it be undone until the other person does something?
+
+✻ Crunched for 22s · done 2:09 PM
+
+❯ A works for me. Each person marks their own card as shipped or handed over,   
+  and the other person can confirm receipt only after that. Ask for             
+  confirmation before recording the sent step, since it permanently locks       
+  cancellation. People can still undo their own receipt confirmation until both 
+  have confirmed. Once both confirm receipt, update both collections together   
+  exactly once.                                                                 
+
+● Locked in:
+  - Each person marks their own card sent or handed over. A confirmation dialog
+    warns that this permanently locks cancellation.
+  - The other person can confirm receipt only after that "sent" mark exists.
+  - Each person can undo their own receipt until both have confirmed.
+  - When both have confirmed, the swap runs once, in one transaction, protected
+    by the "only change it if it's still in the expected state" check.
+
+  That covers what happens after an offer is accepted. Next is what happens
+  around that point: the other offers on the same listing.
+
+  ---
+
+  Question 4: What happens to competing offers when a trade is accepted, and to 
+  the listing if that trade is canceled?
+
+  What this settles: Your rules say acceptance "closes the listing to competing
+  offers." A listing might have three pending offers when the owner accepts one.
+  We need to decide what becomes of the other two, and whether the listing
+  comes back if the accepted trade is later canceled. Pending offers reserve
+  nothing (from Question 1), so the same person might have offered their only
+  copy on several listings.
+
+  Options:
+
+  A. Decline the other offers automatically on acceptance. If the trade is 
+  canceled, reopen the listing with no offers. The other offer makers see
+  "Declined: this card was traded to someone else." After a cancellation, the
+  listing goes back to open and collects new offers. Every offer ends in one
+  clear final state. The downside: after a cancellation, earlier offer makers
+  have to offer again.
+
+  B. Put the other offers on hold, and restore them if the trade is canceled.
+  This is friendlier, because offers come back by themselves. But a held offer
+  can go stale. The maker may have traded or removed that card in the meantime,
+  so every restored offer needs a recheck and its own "no longer valid" state.
+  That means more states, more tests and more edge cases.
+
+  C. Decline the other offers, and close the listing for good if the trade is 
+  canceled. Simplest of the three, but the owner has to create a new listing
+  after every canceled trade, and nothing is gained.
+
+  My recommendation: A. It closes every offer cleanly, avoids stale offers, and
+  the reopened listing works without extra steps. On reopening, the app would
+  check that the owner still has a free copy and close the listing if they
+  don't. The same rule applies after any successful trade: listings and pending
+  offers whose cards no longer have a free copy are closed or marked "no longer
+  available."
+
+  Does A work for you?
+
+✻ Crunched for 13s · done 2:10 PM
+
+❯ A works for me. When I accept an offer, decline the competing offers and tell 
+  those collectors I accepted another offer. If the trade is canceled, reopen   
+  the listing with no pending offers as long as I still have a free copy.       
+  Recheck availability whenever someone tries to accept an offer. A temporary   
+  reservation should block acceptance, and losing the last owned copy should    
+  close any listings or pending offers that depend on it.                       
+
+● Locked in:
+  - Accepting an offer declines the competing offers, with the note "the owner
+    accepted another offer."
+  - A canceled trade reopens the listing with no offers, but only if the owner
+    still has a free copy.
+  - Every acceptance rechecks free copies, so a copy reserved by another trade
+    blocks it.
+  - When someone loses their last free copy of a variant, any listings and
+    pending offers that depend on it close automatically.
+
+  That settles the trading design. Next is your third focus area: what to test 
+  before choosing the APIs.
+
+  ---
+
+  Question 5: What counts as a "pass" in the photo recognition test?
+
+  What this settles: Before you compare vision APIs, you need a clear bar for
+  success. Without one, any result looks fine or not fine depending on mood. One
+  detail of One Piece cards shapes this. Alternate-art and parallel versions
+  often share the exact same card number as the regular card (for example, a
+  regular OP01-001 and its parallel). Reprints in other products can keep the
+  original number too. So reading the text alone often can't tell versions
+  apart, and your confirm-before-saving step exists for exactly this reason.
+
+  Options:
+
+  A. Pass = the API names the exact variant. This is the strictest test, and
+  it's the one that fails most on same-number variants. You'd likely reject
+  every provider, or end up paying for image matching that your confirmation
+  step already makes unnecessary.
+
+  B. Pass = the API reads the details that get the right card into the candidate
+  list. The vision API returns the card number, name, and optional hints
+  (color, rarity mark, "looks like alt art"). Your catalog search turns those
+  into candidates, and the collector picks the exact version. You'd measure:
+  - Hit rate: how often the correct variant appears in the candidates. For
+    example, the target could be at least 90% on clear photos.
+  - Accuracy reading the card number, recorded separately for photos with glare,
+    sleeves and angles.
+  - Failure behavior: does it say "can't read" instead of making up a number?
+  - Speed and cost per photo.
+
+  C. Pass = the API reads the name only. This bar is easy to meet, but popular
+  characters such as Luffy have dozens of cards, so the candidate list becomes
+  too long to be useful.
+
+  My recommendation: B. It tests what your app actually needs from the vision
+  API and lets the catalog and the collector handle the last step. Your test set
+  would be about 20 to 30 real photos of your own cards:
+  - clear front photos
+  - photos with glare or reflections
+  - sleeved cards and cards in top-loaders
+  - photos at an angle or in low light
+  - at least 2 or 3 same-number pairs (regular and parallel)
+  - a few reprints
+
+  You'd record each provider's results in the research notes so the choice is
+  backed by data.
+
+  Does B work for you? Do you have cards on hand to photograph for these cases,
+  especially same-number regular and parallel pairs?
+
+✻ Worked for 18s · done 2:11 PM
+
+❯ B works for me. A pass means the exact variant shows up in the matches the    
+  app displays. I’d aim for at least 90% on clear photos and track harder       
+  photos separately. If the scan can’t read the card confidently, let the user  
+  search manually. I’ll check which cards I have for testing, especially        
+  regular and alternate-art versions with the same number. If the correct       
+  variant is missing, record whether the AI misread the card, the catalog       
+  lacked that version, or the search failed to show it.                         
+
+● Locked in:
+  - Pass means the exact variant appears in the matches the app displays.
+  - The target is at least 90% on clear photos, with harder photos tracked
+    separately.
+  - A scan that can't read the card confidently sends the collector to manual
+    search.
+  - Every miss gets a cause: the AI misread the card, the catalog lacked that
+    version, or the search didn't show it.
+
+  That three-way cause label will also help when you evaluate the catalog.
+
+  ---
+
+  Question 6: What if no provider offers reliable graded prices for exact 
+  variants?
+
+  What this settles: Pricing is the riskiest of your three APIs. Ungraded market
+  prices are fairly common. Graded prices (PSA 10, BGS 9.5, and so on) for an
+  exact variant are much harder to get. Many sources that have them are paid,
+  limited to approved partners, or have terms that forbid how you'd use them.
+  Some well-known marketplace APIs no longer accept new developers. Your
+  research will confirm what's available now, but you should decide ahead of 
+  time what you'll do if the answer is "nothing good." That way, a weak result
+  doesn't quietly lower the bar.
+
+  Options:
+
+  A. Show graded prices only when a permitted source gives them for that exact 
+  variant and grade. Otherwise show "No graded estimate available." Ungraded and
+  graded prices are shown separately. Each one shows its source, date and grade
+  label, and a missing price never blocks saving. This is honest and in scope.
+  The downside: graded prices may show up rarely, or not at all.
+
+  B. Option A, plus a collector-entered value. Collectors can record what they
+  paid or their own estimate, clearly labeled "your note," never mixed with
+  market data. This keeps the collection useful when there's no data, but it
+  adds a form, validation and tests to build.
+
+  C. Drop graded pricing from this version. The plan is simpler, but it removes
+  a feature you asked for, and the PRD would need to record the scope change.
+
+  D. Scrape prices from websites. This is off the table. It usually breaks the
+  site's terms, breaks often, and your CLAUDE.md asks you to check terms before
+  choosing.
+
+  My recommendation: A. It keeps graded pricing in scope without inventing data.
+  For the provider test, you'd look up the same ~10 cards, including your
+  same-number regular and parallel pairs, and record:
+  - whether each variant gets its own price, rather than one price for every
+    version with that card number
+  - which grades are covered
+  - how recent the data is
+  - request limits and cost
+  - whether the terms allow showing prices in your app
+
+  If it turns out to be needed, B can be added later as a stretch goal.
+
+  Does A work for you? And if you find a provider with good graded data that
+  costs money, would a paid plan or trial be acceptable for this project, or do
+  you need free sources only?
+
+✻ Baked for 14s · done 2:12 PM
+
+❯ A works for me. Only show a graded estimate when a source we’re allowed to    
+  use has a price for that exact variant and grade. Keep it separate from the   
+  ungraded estimate, show the source and date, and let people save the card     
+  even if neither price is available. Research free options first. A free trial 
+  is okay for testing if it doesn’t require a paid commitment. If the best      
+  option is paid, show me the cost and coverage before we decide.               
+
+● Locked in:
+  - Graded estimates appear only when a permitted source has a price for that
+    exact variant and grade.
+  - Graded and ungraded estimates are kept separate, each with its source and
+    date.
+  - Saving never depends on prices.
+  - Research free options first. A free trial is fine for testing as long as it
+    needs no payment commitment.
+  - If the best option is paid, you see its cost and coverage before anything is
+    chosen.
+
+  Before moving on to who can see listings, one data question affects
+  collections, pricing and trades.
+
+  ---
+
+  Question 7: Is a graded copy a different collection entry from an ungraded 
+  copy of the same variant?
+
+  What this settles: Right now a collection entry means an exact variant × 
+  quantity. But a PSA 10 of a card and an ungraded copy of the same card are
+  very different things to trade, and you're showing prices by grade. We need to
+  decide what one collection entry represents. That determines what gets
+  reserved, what is offered in a trade, and which price to show.
+
+  Options:
+
+  A. One entry per variant, with no grade information. This is the simplest
+  model. But if you own one PSA 10 and one ungraded copy, the app can't tell
+  which one you're trading, and it can't choose between the graded and ungraded
+  price for your copies.
+
+  B. One entry per variant and grade. The grade is either "Ungraded" or a
+  grading company plus a grade (for example, PSA 10 or BGS 9.5). Two raw copies
+  and one PSA 10 would be two separate entries. Listings and offers point at a
+  specific entry, so the other person knows exactly what they'd get. The swap
+  creates or increases the incoming entry with the same grade, and the matching
+  price is easy to show. The downside: a few more fields, and the "existing
+  entry" rule now matches on variant and grade together.
+
+  C. One entry per variant, with a free-text condition note on listings. This is
+  flexible, but nothing can be checked or tested, and the reservations still
+  can't tell a slab from a raw copy.
+
+  My recommendation: B. Limit the grading companies to a short list (PSA, BGS,
+  CGC, plus "Other") with a numeric grade, and keep raw-card condition (near
+  mint, played) out of this version so the model stays simple. That means "Track
+  exact card variants separately" in your CLAUDE.md would be read as "variant +
+  grade." I'd record that interpretation in the PRD.
+
+  Does B work for you? And should a collector be able to change an entry's grade
+  later (for example, after getting a raw card graded), or should they remove
+  the card and add it again?
+
+✻ Cooked for 16s · done 2:15 PM
+
+❯ B works for me. Track ungraded cards separately from graded cards, and keep   
+  grades from different companies separate. When a graded card is traded, carry 
+  its company and grade into the other person’s collection. For now, if I get   
+  a card graded, I’ll remove one ungraded copy and add one graded copy. If the  
+  ungraded copy is reserved for a trade, the normal removal rule still applies. 
+
+● Locked in:
+  - A collection entry means variant + grade. Ungraded copies are tracked
+    separately, and each grading company and grade gets its own entry.
+  - A traded graded card keeps its company and grade in the new owner's
+    collection.
+  - Getting a card graded means removing one ungraded copy and adding one graded
+    copy. The free-copy rule still blocks removing a reserved copy.
+
+  ---
+
+  Question 8: Who can see listings, and what do they learn about the owner?
+
+  What this settles: Collections are private, but listings are meant to be seen.
+  We need to decide who can browse listings, what a listing shows, and what the
+  listing owner sees when someone makes an offer. These are the access rules
+  you'll test in the browser and in your automated tests.
+
+  Options:
+
+  A. Only signed-in collectors can browse listings, and they see the minimum. A
+  listing shows:
+  - the variant and grade
+  - the owner's username
+  - an optional short note, such as "prefer meetups in Amarillo"
+
+  When you make an offer, you pick one of your entries that has a free copy, and
+  the listing owner sees only that card, its grade and your username. Neither
+  person ever sees the other's full collection. This protects privacy and the
+  rules are simple to test. The downside: people browsing need an account.
+
+  B. Anyone, including visitors without an account, can browse listings; making 
+  an offer requires signing in. This makes the app look busier during a demo,
+  but usernames and notes become public, and it adds a second set of access
+  rules to test.
+
+  C. Listing owners can see the offer maker's whole tradable collection, so they
+  can make a counteroffer. This makes negotiating easier, but it breaks "Show
+  only the card they choose to list" and exposes much more of each person's
+  collection.
+
+  My recommendation: A. It matches your privacy rule exactly. It also keeps each
+  workflow to one clean access check: "signed in" to browse, "owner" to accept,
+  decline or close a listing, "offer maker" to withdraw, and "participant" to
+  use the chat. Listings would be searchable by card name and number, just like
+  the catalog. You'd also block offering on your own listing.
+
+  Does A work for you? And should the listing note be optional free text, or
+  should it be left out to avoid people sharing personal contact details in
+  public?
+
+✻ Crunched for 9s · done 2:16 PM
+
+❯ A works for me. Only signed-in collectors can browse listings. Show the       
+  listed card’s exact variant, grade, and the owner’s username. The listing     
+  owner should only see the offered card, its grade, and the offer maker’s      
+  username. Keep both collections private and block people from offering on     
+  their own listings. Skip the listing note for now. The two collectors can     
+  work out the exchange in their private chat after an offer is accepted.       
+
+● Locked in:
+  - Listings are visible only to signed-in collectors and show the variant,
+    grade and owner's username.
+  - An offer shows the listing owner only the offered card, its grade and the
+    offer maker's username.
+  - Collections stay private.
+  - Offering on your own listing is blocked.
+  - No listing notes for now. Exchange details go in the private chat after
+    acceptance.
+
+  ---
+
+  Question 9: Where does card catalog data live in your app?
+
+  What this settles: Your CLAUDE.md says saved collections must stay browsable
+  when providers are down. If a collection entry stores only an ID from an
+  outside catalog, your collection page breaks the moment that API is down. We
+  need to decide what card data your own database keeps.
+
+  Options:
+
+  A. Search the provider every time and store only its card ID. Your database
+  stays small, but every collection page needs live API calls. That breaks your
+  "browsable when providers are unavailable" rule, and it makes pages slower and
+  uses up request limits.
+
+  B. Search the provider live, and save a local copy of the variant when the 
+  collector confirms a match. Your app keeps its own CardVariant table with:
+  - the provider's ID
+  - name, card number, set and rarity
+  - a variant label (for example "Parallel")
+  - the image URL, if the terms allow it
+
+  Collection entries, listings and trades all point at your table. Collections
+  and trades work offline, and only search and fresh prices need the provider.
+  The downside: if the provider later fixes a typo, your copy keeps the old
+  value until it's refreshed.
+
+  C. Import the whole catalog into SQLite ahead of time. Search is fast and
+  works offline, even manual search. But this requires an import command and
+  update process, and it only works if the provider's terms allow bulk
+  downloads, which many don't.
+
+  My recommendation: B. It meets the offline rule with the least work and
+  doesn't depend on bulk-download permission. Prices would follow the same idea:
+  store each fetched price on your side with its source, grade and date, and
+  show "last checked on <date>" when the provider is down. If research finds a
+  provider that openly offers a full dataset, C is worth a second look, and that
+  would be recorded as a research-backed decision.
+
+  Does B work for you? And how fresh should prices be? For example, refresh a
+  price when a collector opens a card's page and the stored one is more than 24
+  hours old?
+
+✻ Worked for 12s · done 2:17 PM
+
+❯ B works for me. When someone confirms an exact variant, save the card details 
+  locally so collections, listings, and trades still work if the provider is    
+  down. Keep the last available price for each variant and grade with its       
+  source and date. On the card detail page, try to refresh the price if it’s    
+  missing or hasn’t been checked successfully in 24 hours. If the request       
+  fails, keep showing the last known price with its original date, or show that 
+  no estimate is available. Add a short retry cooldown so refreshing the page   
+  during an outage doesn’t keep calling the API.                                
+
+● Locked in:
+  - Confirming a variant saves its details locally, so collections, listings and
+    trades never depend on the provider being up.
+  - The app keeps the last known price per variant and grade, with its source
+    and date.
+  - The card detail page refreshes the price if it's missing or hasn't been
+    successfully checked in 24 hours.
+  - If the refresh fails, the page shows the old price with its original date,
+    or "no estimate available."
+  - A short retry cooldown stops repeated calls during an outage. I'd suggest 15
+    minutes, recorded per variant and grade.
+
+  ---
+
+  Question 10: How does the trade chat update?
+
+  What this settles: After an offer is accepted, the two collectors use a
+  private message thread. Your stack is Django templates and CSS, so "chat" can
+  mean very different amounts of work. This also affects your privacy rule that
+  trade messages stay out of logs.
+
+  Options:
+
+  A. A plain message thread on the trade page. You type a message, submit the
+  form, and the page reloads with it added. New messages from the other person
+  appear when you reload, and a "Refresh" link makes that easy. This is pure
+  Django, simple to test, and the same access checks apply. The downside: it
+  isn't live, but for planning a meetup that's usually fine.
+
+  B. Option A, plus a small script that checks for new messages every 10–15 
+  seconds. It feels almost live with a few lines of JavaScript and one extra
+  view that returns new messages. That view needs the same participant-only
+  access check and a test, and it adds steady requests while the page is open.
+
+  C. Real-time chat with WebSockets (Django Channels). Messages appear
+  instantly, but this needs an ASGI server, usually Redis, and a different way
+  to test. That's a lot of extra infrastructure for a final project, and it's
+  outside your listed stack.
+
+  My recommendation: A, with B as an optional extra if time allows. Both are
+  within your stack, and the trade page already needs to reload anyway to show
+  status changes such as "sent" or "received." Messages would be text only, with
+  a length limit of about 1,000 characters, and no attachments, so no extra
+  private photos get stored. Message contents would never be written to logs.
+
+  Does A work for you? Should the app show any unread indicator, such as a badge
+  on "My trades" when the other person has posted since you last looked?
+
+✻ Cogitated for 10s · done 2:19 PM
+
+❯ A works for me. Keep the chat on the trade page and reload it after sending a 
+  message. Add a Refresh trade button so either person can check for new        
+  messages and status updates. Only the two participants can read or post, and  
+  the canceled trade thread stays readable but closed to new messages. Text     
+  only, up to 1,000 characters, and keep message contents out of logs. Skip     
+  unread badges and automatic refresh for now.                                  
+
+● Locked in:
+  - Chat lives on the trade page, and the page reloads after each message.
+  - A Refresh trade button lets either person check for new messages and status
+    changes.
+  - Only the two participants can read or post.
+  - A canceled trade's thread stays readable but closed.
+  - Messages are text only, up to 1,000 characters, and never logged.
+  - No unread badges or automatic refresh in this version.
+
+  ---
+
+  Question 11: What happens to an uploaded card photo after it's scanned?
+
+  What this settles: Your CLAUDE.md says uploaded photos must stay out of Git
+  and logs. You also need to decide whether the app keeps them at all. That
+  affects storage, privacy, your .gitignore, and what you check about the vision
+  provider.
+
+  Options:
+
+  A. Don't store photos. Scan them in memory and discard them. The upload is
+  checked (image type and a size limit of about 5 MB), sent to the vision API
+  from the server, and thrown away once the candidates come back. Nothing ends
+  up on disk, so nothing can leak into Git, and there's nothing to delete later.
+  The downside: if the collector goes back or the scan fails, they upload the
+  photo again.
+
+  B. Keep the photo until the collector confirms or leaves, then delete it. A
+  failed search can be retried without uploading again, but you need temporary
+  storage, cleanup code for abandoned uploads, and a media/ folder in
+  .gitignore.
+
+  C. Keep the photo as part of the collection entry. Collectors would see their 
+  own card, which is nice, but you'd be storing private photos for good. That
+  means more storage and access rules, and it isn't something you asked for.
+
+  My recommendation: A. It's the simplest way to meet the privacy rule, and a
+  scan is cheap to repeat. If the scan can't read the card confidently, the
+  collector goes straight to manual search with whatever details the scan did
+  read filled in.
+
+  One related item for your API research: check each vision provider's data 
+  retention terms, meaning whether it stores or trains on uploaded images. Add
+  that to your comparison next to accuracy and cost.
+
+  Does A work for you? And for test photos in your research, are you OK keeping
+  those sample images in a folder outside the repo, or in a git-ignored folder,
+  so they never get committed?
+
+✻ Brewed for 10s · done 2:19 PM
+
+❯ A works for me. Validate that the upload is a supported image and cap it at 5 
+  MB. Use it for the scan, then discard it, including any temporary upload      
+  files. Keep the photo and its contents out of the collection, logs, and Git.  
+  If the scan fails, offer manual search. I’ll keep the real test photos        
+  outside the repo and record the test cases and results in the research notes. 
+  For each vision provider, check how long it retains uploaded images and       
+  whether it uses them for training.                                            
+
+● Locked in:
+  - Uploads must be a supported image type, up to 5 MB.
+  - The photo is used for the scan and then thrown away, including any temporary
+    files. It never reaches the collection, logs or Git.
+  - A failed scan leads to manual search.
+  - Test photos stay outside the repo, and only the test cases and results go in
+    the research notes.
+  - Vision providers are also compared on how long they keep uploaded images and
+    whether they train on them.
+
+  ---
+
+  Question 12: How do listings start and end before any offer is accepted?
+
+  What this settles: We've covered what happens at and after acceptance. We
+  haven't covered the plain cases: Can you list the same card twice? Can you
+  take a listing down? Can one person send several offers to the same listing?
+  Each of these needs a rule and a test.
+
+  Options:
+
+  A. One open listing per entry, the owner can close it anytime before 
+  acceptance, and each person gets one pending offer per listing.
+  - You can only list an entry (variant + grade) that has a free copy, and only
+    once at a time. Creating a second listing for the same entry is blocked.
+  - The owner can close an open listing. Its pending offers are declined with
+    the note "the owner closed this listing."
+  - After an offer is accepted, the listing can only end through the trade
+    rules: completion or an allowed cancellation.
+  - Each collector can have one pending offer per listing. To offer a different
+    card, they withdraw the first offer.
+
+  Every state is clear and easy to test. The downside: someone with 3 copies
+  can't post 3 separate listings at once.
+
+  B. Allow as many listings of an entry as it has free copies. This is more
+  flexible for people with duplicates, but you'd need to count open listings
+  against free copies as well, which adds a second availability rule that's easy
+  to get out of sync.
+
+  C. Don't let the owner close a listing that has pending offers. This protects
+  offer makers, but it traps the owner, who has to decline each offer one by one
+  first.
+
+  My recommendation: A. It matches "one copy per side," keeps a single
+  availability rule, and every listing and offer ends in a clear final state.
+  Offer statuses would be pending, accepted, declined, withdrawn, closed (card 
+  no longer available). Listing statuses would be open, in trade, closed, 
+  completed.
+
+  One related detail: pending offers reserve nothing (Question 1), so the same
+  collector could offer their only copy on several listings. The acceptance
+  recheck already handles that. When one of those offers is accepted, the others
+  become "closed: card no longer available" if no free copy is left.
+
+  Does A work for you? And should a closed listing be reopenable, or should the
+  owner create a new listing?
+✻ Brewed for 12s · done 2:21 PM
+
+❯ A works for me. Allow one open listing per collection entry and one pending   
+  offer per collector per listing. The owner can close the listing before       
+  accepting an offer, and that declines its pending offers. If someone wants to 
+  offer a different card, they withdraw their first offer and submit a new      
+  one.                                                                          
+                                                                                
+  A manually closed listing stays closed. If an accepted trade is canceled,     
+  reopen the original listing with no pending offers if the owner still has a   
+  free copy.                                                                    
+                                                                                
+  Keep our earlier rule for offers on other listings: a temporary reservation   
+  blocks acceptance while the copy is reserved. Close those offers as           
+  unavailable only if the collector trades away or removes their last copy.     
+
+● Corrected. Earlier I said those other offers would close as soon as one was
+  accepted. Your rule is better:
+
+  - A reservation only blocks acceptance. If a collector's offered copy is
+    reserved by another accepted trade, the listing owner sees the offer, but
+    accepting it is refused ("this card is currently reserved in another
+    trade").
+  - If that other trade is canceled, the copy is free again and the offer can be
+    accepted, with no extra state needed. This works because reservations are
+    calculated from trades (Question 1).
+  - Offers close as "card no longer available" only when the collector actually 
+    loses their last copy, whether through a completed trade or a removal.
+  - One open listing per entry, one pending offer per collector per listing, and
+    to switch cards a collector withdraws the first offer and makes a new one.
+  - A manually closed listing stays closed. A listing reopens only after an
+    accepted trade is canceled, and only if the owner still has a free copy.
+
+  ---
+
+  Question 13: How do collectors get accounts?
+
+  What this settles: Everything so far depends on "the signed-in collector." We
+  need to decide how accounts are created, because that affects your screens,
+  your tests, and the demo accounts the README must provide.
+
+  Options:
+
+  A. Open sign-up with username and password, using Django's built-in 
+  authentication. Anyone can create an account. Sign-in, sign-out and password
+  checks all come from Django's tested code, and you add a sign-up page. You'd
+  also include a command that creates two demo collectors with sample
+  collections and an open listing, so a grader can try a full trade quickly. The
+  downside: no email, so no password reset by email.
+
+  B. Accounts created only by an admin. No sign-up page, which is less to build,
+  but nobody can try the app without you, and it feels less like a real app.
+
+  C. Sign in with Google or Discord. Convenient for users, but it needs an
+  outside provider, API keys and redirect setup, and it's harder to test and
+  demo.
+
+  My recommendation: A. It's the smallest secure option within your stack, and
+  the demo-data command meets your README requirement. Password resets would be
+  listed as a known limitation, with the admin able to reset a password if
+  needed. Usernames would be the only identity other collectors see, which
+  matches the listing and offer rules.
+
+  Does A work for you? And should the demo command create a trade that's already
+  accepted, so a grader can jump straight into the chat and the receipt steps?
+
+✻ Sautéed for 12s · done 2:22 PM
+
+❯ A works for me. Use Django’s built-in username and password authentication    
+  with open sign-up. Other collectors should only see usernames. Document email 
+  password reset as a known limitation.                                         
+                                                                                
+  Make the demo command safe to rerun and create two demo collectors with       
+  sample collections, one open listing, and a separate accepted trade with      
+  neither card marked sent. The grader should be able to try both workflows     
+  without API keys. Put the demo login instructions in the README.              
+
+● Locked in:
+  - Django's built-in username and password authentication, with open sign-up.
+  - Other collectors see only usernames.
+  - Email password reset is documented as a known limitation.
+  - A demo command that's safe to rerun creates two demo collectors with sample
+    collections, one open listing, and a separate accepted trade with neither
+    card marked sent.
+  - Demo login instructions go in the README.
+
+  Your "no API keys" requirement leads to the next question.
+
+  ---
+
+  Question 14: What do scan, catalog search and pricing do when no API keys are 
+  set?
+
+  What this settles: Trades and collections work without keys, because the
+  variants are saved locally (Question 9). Scanning, catalog search and price
+  refresh, though, all call providers. A grader with no keys will click those
+  buttons too. This also decides how your automated tests replace the providers,
+  since CLAUDE.md requires them to be mocked.
+
+  Options:
+
+  A. A built-in "demo provider" that the app switches to when keys are missing.
+  Each provider type (vision, catalog, pricing) is written behind a small
+  interface. When its key is missing, the app uses a demo version that returns a
+  fixed set of sample cards:
+  - scanning returns a preset reading
+  - search looks only through the sample cards
+  - prices are clearly marked "Demo data, not a real price"
+
+  Every workflow can be tried from start to finish, and your tests can use the
+  same demo versions instead of hand-written mocks for each test. The downside:
+  demo prices could mislead if the label is weak, so the label must appear
+  everywhere demo data is shown.
+
+  B. Turn off provider features when keys are missing. The scan, search and
+  refresh buttons show "Not configured on this server." Nothing fake is ever
+  shown, but the grader can't try the scan or add-card workflow, which is one of
+  your two main features.
+
+  C. Require keys to run the app at all. This is the most realistic, but it
+  breaks your no-keys demo requirement and makes setup harder.
+
+  My recommendation: A, with the provider chosen in .env (for example,
+  CATALOG_PROVIDER=demo), not guessed silently. Missing keys with a real
+  provider selected would show a clear setup error. The demo catalog would
+  include at least one same-number regular and parallel pair, so the grader sees
+  why the confirmation step exists. Live provider checks stay separate, as
+  CLAUDE.md says.
+
+  Does A work for you? And should the demo "scan" accept any image and return
+  the same result, or recognize a few specific sample photos that you ship in
+  the repo? Those samples would be images you're allowed to share, not your
+  private test photos.
+
+✻ Churned for 12s · done 2:23 PM
+
+❯ A works for me. Make demo mode explicit in the configuration. If a real       
+  provider is selected and its key is missing, show a setup message. In demo    
+  mode, include a few sample photos we’re allowed to share, and give the grader 
+  a way to scan them from the scan page. Include a regular and parallel card    
+  with the same number so they can see how variant confirmation works. If they  
+  upload an image outside the demo set, tell them to try a sample or use manual 
+  search. Clearly label demo scan results and demo prices, even when shown      
+  later on a saved card. Keep live provider testing separate.                   
+
+● Locked in:
+  - Demo mode is chosen explicitly in .env. A real provider with a missing key
+    shows a setup message.
+  - The scan page offers shareable sample photos, including a regular and
+    parallel pair with the same number.
+  - An image outside the demo set gets a message pointing to the samples or
+    manual search.
+  - Demo scan results and demo prices are labeled everywhere, including on saved
+    cards later. Saved prices will record their source, so a demo price stays
+    marked "Demo" for good.
+  - Live provider testing stays separate.
+
+  One caution on the sample photos: photos of real One Piece cards show Bandai's
+  copyrighted artwork, so "allowed to share" is hard to meet in a public repo.
+  The safer choice is mock card images you make yourself: a plain card shape
+  with a made-up layout showing the name, card number and a "Parallel" marker.
+  They still show the same-number problem without copying anyone's art. Use your
+  real photos only for the private research test.
+
+  ---
+
+  Question 15: What should the UI prototype compare?
+
+  What this settles: CLAUDE.md requires a saved prototype and a note on the
+  decision it informed. You want a red, white and straw-hat tan look that feels
+  like One Piece without card art, with fun details but a clean interface. A
+  prototype only helps if it compares real alternatives on the same screens.
+
+  Options:
+
+  A. Three static HTML/CSS themes on the same two screens. The two screens are
+  My Collection (a list or grid with grades and prices) and Trade detail (the
+  status timeline, the sent and received buttons, the chat). Each theme gets one
+  page:
+  1. Straw Hat Clean: a white background, red for buttons and actions, tan for
+     cards and highlights, and small nautical touches such as a rope-line
+     divider and a compass icon.
+  2. Wanted Poster: a parchment-tan background, bold poster-style headings, and
+     red stamp-style status badges ("ACCEPTED", "SENT").
+  3. Ship's Log: a deep navy header with red and tan accents, and the trade
+     timeline styled like log entries.
+
+  You'd pick one, or mix parts, and record why. Building three looks takes more
+  time, but the decision is real and well documented.
+
+  B. One theme, built and then refined. Faster, but there's nothing to compare,
+  so the "decision it informed" is weak.
+
+  C. Skip a UI prototype and prototype the trade logic instead. This is useful,
+  but your trade rules are already well specified by this interview. The UI look
+  is the part that's still open.
+
+  My recommendation: A, built from plain HTML and CSS with no framework, so the
+  chosen theme's styles carry straight into your Django templates. Two rules
+  apply to every theme:
+  - Readability comes first: red on white and dark text on tan must pass
+    contrast checks, and status labels say their state in words, not only in
+    color.
+  - No official logos, the Straw Hat Jolly Roger, or copied fonts. "Feels like
+    One Piece" comes from the colors and the nautical and poster details, not
+    from trademarks.
+
+  I'd make the stamp-style status badge the "fun detail" you test in all three.
+  It's playful and also useful, because trade status is the most important thing
+  on the trade page.
+
+  Does A work for you? Are there any parts of those three directions you already
+  know you don't want?
+
+✻ Crunched for 17s · done 2:25 PM
+
+❯ A works for me. Make quick mockups of My Collection and Trade Detail in all   
+  three styles. Use the same sample cards, trade status, and buttons in each,   
+  and leave out card art on the first pass so I can judge the theme by itself.  
+  I’m leaning toward Straw Hat Clean with some Wanted Poster touches, like red  
+  status stamps. I’d keep the parchment look to headings, badges, or small      
+  accents so the collection is easy to scan. Show me the options before picking 
+  one, and we’ll record which parts we chose and why.                           
+
+● Locked in:
+  - Quick static mockups of My Collection and Trade Detail in all three styles,
+    using the same sample cards, trade status and buttons, with no card art.
+  - You'll see all three before choosing.
+  - Your current lean is Straw Hat Clean, with Wanted Poster touches (red status
+    stamps, and parchment limited to headings, badges or small accents) so the
+    collection stays easy to scan.
+  - The chosen parts and the reasons go in the prototype notes.
+
+  The trades, double-trade protection and API testing are now settled, so we're
+  close to done. One last gap is on the main collection screen.
+
+  ---
+
+  Question 16: Should My Collection show a total estimated value?
+
+  What this settles: Each entry will show its own ungraded or grade-matched
+  estimate. Collectors usually also want "what's my collection worth?" But some
+  entries will have no price, old prices, or demo prices, and a single total can
+  hide all of that. This decides what the top of your main screen shows.
+
+  Options:
+
+  A. No total. Show only each card's own estimate, with source and date. This is
+  completely honest and the least work. The downside: no summary at a glance,
+  which collectors would likely miss.
+
+  B. A partial total with clear coverage. For example: "Estimated value: 
+  $142.50, based on 9 of 12 cards. 3 have no estimate. Prices dated Nov 28 – Dec
+  1."
+  - Each entry adds its quantity × the price matching its grade.
+  - Demo prices are never added to a real total. In demo mode, the total itself
+    is labeled "Demo."
+  - Reserved copies still count, because you still own them.
+
+  This is useful and honest, but it needs one more calculation and a few tests.
+
+  C. A total that fills gaps by guessing, for example using the ungraded price
+  for a graded card with no graded estimate. It looks complete, but it invents
+  numbers, which goes against your "only show a graded estimate when a source
+  has it" rule.
+
+  My recommendation: B. It answers the collector's real question while showing
+  its gaps, and it follows the same honesty rules you already set for prices.
+
+  Does B work for you? After this, unless you want to dig into anything else,
+  the next steps from CLAUDE.md are:
+  1. Run the API research with the test criteria we set.
+  2. Build the UI prototype (the three mockups).
+  3. Write the PRD from this interview.
+  4. Turn the PRD into a phased plan.
+
+✻ Sautéed for 13s · done 2:27 PM
+
+❯ B works for me. Show a summary like “Estimated collection value: $142.50      
+  based on 9 of 12 copies.” Multiply each copy by the estimate for its exact    
+  variant and grade, and include reserved copies until the trade completes.     
+  Show the price date range and leave out copies without a matching price. Keep 
+  demo prices out of the real total and clearly label any demo total. If there  
+  are no usable prices, show “No estimate available.”                           
+                                                                                
+  That wraps up /grill-me for me. Update PROMPTS.md with the session before I   
+  clear it. Then we can start API research using the criteria we agreed on.     
+
+● Update(PROMPTS.md)
+  ⎿  Added 124 lines
+
+● I've added the collection-value rule as you described it: a partial total
+  built from copies with a price for their exact variant and grade. Reserved
+  copies count until a trade completes, the price date range is shown, demo
+  prices stay out of the real total, and "No estimate available" appears when
+  there are no usable prices.
+
+  PROMPTS.md now has today's entry at the top, below the instructions:
+  - Your messages: all 17, copied word for word.
+  - My replies: condensed to the decisions confirmed, the question, the options
+    and my recommendation. They aren't copied word for word, and the entry says
+    so. If you want the full text of my replies in the log, export the
+    conversation before you run /clear.
+  - Summary: the outcome, where you changed my recommendations, and what went
+    sideways. That includes the offer-closing rule you corrected in Questions
+    12–13.
+  - Check: I made sure it contains no keys, email addresses or other private
+    details.
+
+  Nothing is staged or committed.
+
+  After you clear the session, start the API research with the criteria we
+  agreed on:
+  - Vision: at least 90% of clear photos show the exact variant in the matches.
+    Harder photos are tracked separately, each miss gets a cause, and providers
+    are compared on cost, speed and how they keep or train on uploaded images.
+  - Catalog: separate entries for regular and parallel cards that share a
+    number.
+  - Pricing: ungraded and graded prices for exact variants, from sources whose
+    terms allow it. Free options come first, and any paid option comes back to
+    you with its cost and coverage before a decision.
+
+✻ Cooked for 1m 2s · done 2:29 PM
+
+❯ Please redo today’s /grill-me entry in PROMPTS.md. Replace the condensed      
+  conversation with the full transcript in order. Copy all of my messages and   
+  all of your replies word for word, including each question, its options, and  
+  your recommendation. Keep the decision summary below the transcript. If you   
+  can’t see any reply in full, tell me which one is missing so I can use        
+  /export. Leave the file unstaged.                                             
+
+● Opus 5.5's safeguards stopped the response above · continuing once 
+  with that noted
+
+● API Error: Opus 5.5's safeguards flagged this message 
+  (https://www.anthropic.com/legal/aup). This sometimes happens with 
+  safe, normal conversations. Claude Code can't respond to this message 
+  with Opus 5.5.
+
+  Double press esc to edit your last message, or try a different model 
+  with /model.
+
+  Send feedback with /feedback or learn more: 
+  https://support.claude.com/en/articles/8106465
+
+  Details: `[reasoning_extraction]`
+
+  Request ID: req_011ChbeBEepY3VySrA4hC1bx
+
+  Message ID: msg_011ChbeBEqUTb38P6STZMnQD
+
+### Summary
+- **Outcome:** Finished the /grill-me interview with 16 decisions. No code was written. Decisions:
+  - **Reservations:** calculated from accepted, unfinished trades, with SQLite `IMMEDIATE` transactions and conditional status updates.
+  - **Cancellation:** either person can cancel alone until any card is marked sent or received; the reason is posted and the chat becomes read-only.
+  - **Sent and received steps:** sent is confirmed and can't be undone; receipt can be undone until both confirm; the swap runs exactly once.
+  - **Offers and listings:** competing offers are declined on acceptance; a listing reopens after a cancellation only if a free copy remains; one open listing per entry and one pending offer per collector per listing.
+  - **Collection entries:** variant + grade.
+  - **Access:** listings are for signed-in users only, and only usernames are visible.
+  - **Catalog and prices:** card data is saved locally; prices are cached with source and date, refreshed after 24 hours, with a retry cooldown.
+  - **Chat:** plain form chat.
+  - **Photos:** scanned in memory and discarded.
+  - **Accounts and demo:** built-in authentication with open sign-up; an explicit demo provider mode; a demo command safe to rerun.
+  - **UI:** a three-theme prototype.
+  - **Collection value:** a partial total that shows its coverage.
+  - **Research criteria:** at least 90% of clear photos with the exact variant in the candidates, a cause recorded for each miss, the vision provider's retention and training terms, graded prices only from permitted sources for the exact variant and grade, and free options first.
+- **Deviations:**
+  - Q2: cancellation also locks once a card is marked shipped or handed over.
+  - Q3: a confirmation dialog before marking a card sent.
+  - Q8: no listing notes.
+  - Q10: added a Refresh trade button and dropped unread badges.
+  - Q13: corrected Claude's offer rule (see Sideways).
+  - Q14: the demo needs scannable sample photos.
+  - Q15: the user leans toward Straw Hat Clean with Wanted Poster accents.
+  - Several answers added specifics: the retry cooldown, demo-data contents, and the wording of the collection total.
+  - After the first log entry, the user asked for the full transcript instead of Claude's condensed replies.
+- **Sideways:**
+  - In Q4 and Q12, Claude said that accepting a trade would close the offer maker's other pending offers when no free copy remained. The user corrected this: a reservation only blocks acceptance, and offers close only when the last copy is actually traded away or removed.
+  - Claude flagged that Django ignores `select_for_update()` on SQLite, so the plan uses `IMMEDIATE` transactions instead.
+  - Claude cautioned that photos of real cards contain copyrighted art, and suggested self-made mock card images for the demo.
+  - Claude first logged the session with its replies condensed. When the user asked Claude to rewrite the entry as a full word-for-word transcript, Opus 5.5's safeguards blocked the request (shown at the end of the transcript). The user recovered the transcript with /export and pasted it into this entry. A later session removed the duplicate condensed log from the pasted edit output and restored this summary.

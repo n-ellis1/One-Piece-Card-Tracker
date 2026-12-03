@@ -1,0 +1,386 @@
+# Live provider checks
+
+Manual checks against real provider APIs. These are kept separate from the automated tests, which mock every external call (CLAUDE.md). No keys, photos or private messages are recorded here.
+
+The test plan is in [one-piece-api-options.md §9.1](one-piece-api-options.md).
+
+---
+
+## LC-01: TCG API Free, search by card number OP07-109
+
+- **Date:** 2026-12-03, at 21:24 UTC
+- **Provider / plan:** TCG API (tcgapi.dev), Free plan
+- **Request:** `GET https://api.tcgapi.dev/v1/search?q=OP07-109&game=one-piece-card-game`, sent with the `X-API-Key` header. The key was read from the local `.env` file (`TCGAPI_KEY`) and was not printed or logged.
+- **Result:** HTTP 200 in 1.06 s. The response held 11 rows, all on one page (`meta.total` 11, `per_page` 50, `has_more` false).
+- **Quota:** this used 1 of 100 requests (`X-RateLimit-Remaining: 99`). The daily limit resets at 00:00 UTC (`X-RateLimit-Reset`). The response body repeats this in a `rate_limit` object.
+- **Which §9.1 step this covers:** step 1, for one number only. The user picked this number. Nobody recorded which printing they own before the search.
+
+### Rows returned
+
+All 11 rows have `name` "Monkey.D.Luffy …", `number` OP07-109 and `product_type` "Cards". Every `image_url` has the form `https://product-images.tcgplayer.com/fit-in/400x400/<tcgplayer_id>.jpg`.
+
+| # | `id` | `tcgplayer_id` | Name suffix | Set | Rarity | Printing | `market_price` | `market_price_as_of` | `low_price` | `median_price` | `no_market_price_since` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 703552 | 545907 | (109) | 500 Years in the Future | SR | Foil | $0.57 | 2026-12-03 | $0.34 | $1.50 | — |
+| 2 | 703664 | 545908 | (109) (Parallel) | 500 Years in the Future | SR | Foil | $15.36 | 2026-12-03 | $13.40 | $29.98 | — |
+| 3 | 734091 | 656217 | - OP07-109 (Reprint) | Premium Booster -The Best- Vol. 2 | SR | Foil | $0.73 | 2026-12-03 | $0.44 | $0.84 | — |
+| 4 | 704647 | 564551 | (TR) | Two Legends | TR | Foil | $117.48 | 2026-12-03 | $82.99 | $172.50 | — |
+| 5 | 746138 | 650706 | (Illustration Box Vol.3) | One Piece Promotion Cards | SR | Foil | $1.77 | 2026-12-03 | $1.50 | $2.885 | — |
+| 6 | 747759 | 579983 | (CS 2024 Event Pack) | One Piece Promotion Cards | SR | Foil | null | null | **$30,000.00** | null | 2026-09-17 |
+| 7 | 1979802 | 649657 | (CS 25-26 Finalist Card Set 1) | One Piece Promotion Cards | SR | Foil | null | null | $75.00 | null | 2026-09-17 |
+| 8 | 747978 | 649673 | (CS 25-26 Top Player Pack) | One Piece Promotion Cards | SR | Foil | null | null | $199.99 | null | 2026-09-16 |
+| 9 | 748152 | 619592 | (Championship 2024 World Final 1st Place) | One Piece Promotion Cards | SR | Normal | null | null | null | null | 2026-10-01 |
+| 10 | 748046 | 619591 | (Championship 2024 World Final 2nd Place) | One Piece Promotion Cards | SR | Normal | null | null | null | null | 2026-10-01 |
+| 11 | 748174 | 619590 | (Championship 2024 World Final 3rd Place) | One Piece Promotion Cards | SR | Normal | null | null | null | null | 2026-10-01 |
+
+The API returned the rows in a different order. They are grouped here so the base, parallel and reprint rows come first. Every row also has a `price_updated_at` timestamp (2026-12-03, 00:06–00:25 UTC), along with `clean_name`, `foil_only`, `total_listings`, `shipping_category_id`, `game_name`, `game_slug` and `lowest_with_shipping`.
+
+### Findings
+
+1. **Pricing came in the search response.** Each row carried `market_price`, `low_price`, `median_price`, `lowest_with_shipping`, `market_price_as_of` and `price_updated_at`. Getting the current price needed no separate request. Price history (`/v1/cards/{id}/prices`) would be a separate call, but it wasn't needed here.
+2. **Every printing came back as its own row (pass).** The regular, parallel, reprint, TR and each promo had a different `id` and `tcgplayer_id`, and their prices differed. The regular ($0.57) and the parallel ($15.36) do not share a price. This supports Q7.
+3. **The reprint was a separate row (pass).** The Premium Booster -The Best- Vol. 2 reprint is row 734091. It has its own set name, price and image.
+4. **The `printing` and `rarity` fields can't tell the regular from the parallel (caution).** Both say SR / Foil. Only the name suffix "(Parallel)", the `tcgplayer_id` and the image tell them apart. The candidate list should show the full `name`, `set_name` and the image. It should not build a label from `printing` alone.
+5. **Six of the 11 rows have no market price.** Those rows have `market_price: null` and a `no_market_price_since` date. Some still have a `low_price`, and one of those is an outlier listing at $30,000. **The app should show only `market_price` with `market_price_as_of`, and show "No price available" when it is null. It should not fall back to `low_price`.** This matches the rule that missing prices never block saving.
+6. **The response had no graded price fields.** This was expected on Free (§5.2). It is consistent with the "No graded estimate available" decision.
+7. **Images are TCGplayer CDN links** at 400×400, keyed by `tcgplayer_id`. The tcgapi.dev licence doesn't address hotlinking (§4.2). Whether to hotlink these or cache them locally is still an open question.
+
+### ID stability baseline (§9.1 step 3): unverified
+
+**ID stability across days is unverified.** On 2026-12-03 the user chose to skip the next-day repeat for now. LC-01's table is the baseline. A later check should repeat the same request and confirm that all 11 `id` and `tcgplayer_id` pairs match. LC-02's OP12-031 rows can serve as a second baseline.
+
+---
+
+## LC-02: TCG API Free, OP12-031 by number and "Tashigi" by name
+
+- **Date:** 2026-12-03, at 21:33–21:35 UTC
+- **Provider / plan:** TCG API (tcgapi.dev), Free plan. The key came from the local `.env` (`TCGAPI_KEY`) and was not printed or logged.
+- **Which §9.1 steps this covers:** step 1 and step 2 for OP12-031, and step 4 (name search). The user expected OP12-031 to be Tashigi. As in LC-01, nobody recorded which printing the user owns before the search.
+
+### A. Number search: `GET /v1/search?q=OP12-031&game=one-piece-card-game&page=1`
+
+The request returned HTTP 200 in 1.16 s, with 6 rows on one page (`meta.total` 6, `has_more` false). **The name is confirmed:** every row is "Tashigi", number OP12-031, rarity R. **Pricing came in the same response,** in the same fields as LC-01. No price request was needed.
+
+| `id` | `tcgplayer_id` | `name` | Set | Printing | `market_price` | `market_price_as_of` |
+|---|---|---|---|---|---|---|
+| 705915 | 643760 | Tashigi | Legacy of the Master | Foil | $0.16 | 2026-12-03 |
+| 705982 | 643761 | Tashigi (Alternate Art) | Legacy of the Master | Foil | $17.52 | 2026-12-03 |
+| 2164235 | 706321 | Tashigi | ST-32: Starter Deck 32 GREEN Roronoa Zoro | Normal | $0.09 | 2026-12-03 |
+| 686072 | 656646 | Tashigi (Zoro Deck) | Learn Together Deck Set | Normal | $0.21 | 2026-12-03 |
+| 746413 | 657112 | Tashigi (Store Treasure Cup 2025) | One Piece Promotion Cards | Foil | $24.86 | 2026-12-03 |
+| 747284 | 657114 | Tashigi (Treasure Cup 2025) | One Piece Promotion Cards | Foil | $80.00 | 2026-12-03 |
+
+For the Treasure Cup 2025 row, `low_price` ($99.99) and `median_price` ($1,863.97) are both above `market_price`. Those are thin-listing figures (3 listings), which is another reason to show only `market_price`.
+
+**Findings**
+
+1. **The regular and the parallel came back separately (pass).** They have different `id`, `tcgplayer_id`, price and image. TCG API labels this parallel **"(Alternate Art)"**, not "(Parallel)" as in LC-01. The app must not look for one fixed suffix to spot a parallel.
+2. **Two rows have the exact same `name`, "Tashigi".** These are the Legacy of the Master original (705915) and the ST-32 starter deck reprint (2164235). They also share the number and rarity, and their artwork is the same (see C). Only `set_name`, `printing` (Foil vs. Normal) and the IDs tell them apart. **The candidate list must show `set_name`** beside the name, or a collector can't pick the right one.
+3. All 6 rows had a market price dated 2026-12-03.
+
+### B. Name search: `GET /v1/search?q=Tashigi&game=one-piece-card-game&page=1`
+
+The request returned HTTP 200 in 0.97 s, with 38 rows on one page (`meta.total` 38, `per_page` 50, `has_more` false).
+
+- **OP12-031 appears (pass).** All 6 rows from A came back, with the same `id` values.
+- **The name search also returned Tashigi cards with other numbers.** There were 32 rows across 9 other numbers: ST19-003, ST06-006, OP11-007, OP02-105, EB03-018, OP10-032, OP06-050, OP14-029 and EB05-015. Two of those rows are a different card that contains the name, "Smoker & Tashigi" (EB04-003).
+- The rows are sorted by name and then grouped loosely by suffix, not by number. To find one card, a name search needs a number or set filter, or the app has to group rows by number.
+- **The name search also showed more labels.** Other numbers use "(Parallel)", "(Alternate Art)", "(SP)", "(Box Topper)" and "(Reprint)" in the name. One reprint keeps an older number in a newer set: OP06-050 "Tashigi (SP)" is in *Legacy of the Master*. This confirms that set and number don't map one-to-one.
+- 4 of 38 rows had no market price (`null`), the same pattern as LC-01.
+
+### C. Image check (TCGplayer CDN, not TCG API requests)
+
+| `tcgplayer_id` | Printing | Load result | Artwork |
+|---|---|---|---|
+| 643760 | Regular (Legacy of the Master) | HTTP 200, `image/jpeg`, 400×400 frame, 31 KB | Standard green card frame. Tashigi has blue hair and red-framed glasses, swings her sword to the left in rain and wind, and wears a purple coat. |
+| 643761 | Alternate Art (Legacy of the Master) | HTTP 200, `image/jpeg`, 37 KB | Full-art illustration that runs past the frame. Tashigi holds her katana upright in front of her face, with the glasses pushed up on her forehead, in a lighter, sketch-like palette. It is clearly different from the regular. |
+| 706321 | ST-32 reprint (checked for finding A2) | HTTP 200, `image/jpeg`, 33 KB | **Looks identical to 643760.** It is the same artwork and frame, and it shows no visible set marker at 400 px. |
+
+- **The images carry a large "SAMPLE" watermark.** These are TCGplayer stock product images. Showing them in the app needs that in mind, and hotlinking is still an open question (LC-01 finding 7).
+- **The image alone can't separate the original from the same-art reprint.** The collector's confirmation step needs the set name, and the foil or normal printing.
+
+### Requests used
+
+| Check | API requests |
+|---|---|
+| LC-01: OP07-109 number search | 1 |
+| LC-02 A: OP12-031 number search | 1 |
+| LC-02 B: "Tashigi" name search (1 page) | 1 |
+| **Total on 2026-12-03** | **3 of 100** (`X-RateLimit-Remaining` showed 97 after the last call) |
+
+The image downloads went to `product-images.tcgplayer.com` and don't count against TCG API's quota.
+
+---
+
+## LC-03: Grok `grok-4.3` vision read, then TCG API search (photo P-01)
+
+- **Date:** 2026-12-03
+- **Photo P-01:** a PNG the user supplied, 455×642 px, 735 KB. It is kept outside the repo and was not committed. **Its true printing was not recorded before the test.** The user will confirm it from the candidates below.
+- **Method:** a temporary Python script outside the repo read `XAI_API_KEY` and `TCGAPI_KEY` from the local `.env`. Neither key was printed or logged, and neither was the image payload.
+  - Grok received only the PNG bytes as a base64 `data:image/png` URL. It did not get the filename or the expected card.
+  - The script used the stateless `POST https://api.x.ai/v1/chat/completions` call with `store: false` and `temperature: 0`.
+  - The image part had `detail: "high"`.
+  - `response_format` was a strict `json_schema` built from the §3.4 fields, plus an `unreadable_fields` list.
+  - The prompt said the photo should show a One Piece Card Game card. It asked Grok to report the name and number as printed, and to return `null` with low confidence, listing the field, instead of guessing.
+
+### Step 1: model check
+
+`GET https://api.x.ai/v1/language-models/grok-4.3` returned HTTP 200 in 0.21 s. The response gave the id `grok-4.3` (alias `grok-4.3-latest`), `input_modalities` ["text", "image"] and `output_modalities` ["text"]. **`grok-4.3` is available to the account and accepts image input,** so no other model was needed.
+
+### Step 2: vision read
+
+The request returned HTTP 200 in **16.26 s**, with `finish_reason` "stop" and `model` "grok-4.3". **Structured output worked with image input**, which closes the gap in §3.5 and §6.2. The response matched the schema exactly:
+
+```json
+{
+  "readable": true,
+  "unreadable_reason": null,
+  "card_number": "OP07-109",
+  "card_number_confidence": "high",
+  "name": "Monkey.D.Luffy",
+  "name_confidence": "high",
+  "rarity_mark": null,
+  "colors": ["Red"],
+  "parallel_hints": [],
+  "language": "English",
+  "in_sleeve_or_toploader": false,
+  "unreadable_fields": []
+}
+```
+
+**Token usage, from the response's `usage` field:**
+
+| Field | Tokens |
+|---|---|
+| `prompt_tokens` | 932 (text 615, **image 317**, cached 128) |
+| `completion_tokens` | 71 |
+| `reasoning_tokens` | **842** (billed as output) |
+| `total_tokens` | 1,845 |
+| `cost_in_usd_ticks` | 33,131,000, about **$0.0033** |
+
+The cost figure was checked by hand: (804 uncached × $1.25 + 128 cached × $0.20 + 913 output × $2.50) per 1M ≈ $0.00331. Most of the cost is hidden reasoning tokens, not the image. At 455×642 px, the image cost only 317 tokens.
+
+**Observations**
+
+- The name and number are plausible, and TCG API confirms that OP07-109 is Monkey.D.Luffy. **The exact printing is still unconfirmed** until the user checks it.
+- `rarity_mark` came back `null`, but `unreadable_fields` was empty. The model didn't follow the "list each unreadable field" instruction for rarity, so the app shouldn't rely on `unreadable_fields` alone.
+- `parallel_hints` was empty, so it gave no help ranking the 11 candidates.
+- 16 s is slow for an upload form. The app should show a progress state, and whether a lower reasoning setting cuts latency and cost is worth testing.
+
+### Step 3: TCG API search with the number Grok read
+
+`GET /v1/search?q=OP07-109&game=one-piece-card-game&page=1` returned HTTP 200 in 1.17 s, with 11 rows on one page. These are **the same 11 `id` and `tcgplayer_id` pairs as LC-01**, though that was the same day, so it doesn't count as the next-day stability check. Prices also matched LC-01.
+
+| `id` | `tcgplayer_id` | Name | Set | Rarity | Finish |
+|---|---|---|---|---|---|
+| 703552 | 545907 | Monkey.D.Luffy (109) | 500 Years in the Future | SR | Foil |
+| 703664 | 545908 | Monkey.D.Luffy (109) (Parallel) | 500 Years in the Future | SR | Foil |
+| 734091 | 656217 | Monkey.D.Luffy - OP07-109 (Reprint) | Premium Booster -The Best- Vol. 2 | SR | Foil |
+| 704647 | 564551 | Monkey.D.Luffy (TR) | Two Legends | TR | Foil |
+| 746138 | 650706 | Monkey.D.Luffy (Illustration Box Vol.3) | One Piece Promotion Cards | SR | Foil |
+| 747759 | 579983 | Monkey.D.Luffy (CS 2024 Event Pack) | One Piece Promotion Cards | SR | Foil |
+| 1979802 | 649657 | Monkey.D.Luffy (CS 25-26 Finalist Card Set 1) | One Piece Promotion Cards | SR | Foil |
+| 747978 | 649673 | Monkey.D.Luffy (CS 25-26 Top Player Pack) | One Piece Promotion Cards | SR | Foil |
+| 748152 | 619592 | Monkey.D.Luffy (Championship 2024 World Final 1st Place) | One Piece Promotion Cards | SR | Normal |
+| 748046 | 619591 | Monkey.D.Luffy (Championship 2024 World Final 2nd Place) | One Piece Promotion Cards | SR | Normal |
+| 748174 | 619590 | Monkey.D.Luffy (Championship 2024 World Final 3rd Place) | One Piece Promotion Cards | SR | Normal |
+
+**Result: PASS.** On 2026-12-03 the user confirmed that P-01 is **#4, Monkey.D.Luffy (TR), Two Legends**, with `id` 704647 and `tcgplayer_id` 564551. That exact variant appeared among the 11 candidates for the number Grok read.
+
+- **Grok missed the TR mark.** It returned `rarity_mark: null`, while the catalog row's rarity is TR. Its `colors` and `parallel_hints` didn't identify the TR printing either. If the app had filtered by Grok's rarity, it would have dropped the correct row.
+
+**Design decision (user, 2026-12-03):**
+1. Use the card number Grok reads to find candidates in TCG API.
+2. Show the catalog's printing details for each candidate: name with suffix, set, rarity, finish and image.
+3. Require the collector to confirm the exact version.
+
+Grok's rarity and color guesses **must not filter out any candidates**. At most they may help rank them, as §7.1 already says.
+
+### Requests used in LC-03
+
+| Provider | Requests | Detail |
+|---|---|---|
+| xAI | 2 | 1 model check (no tokens) and 1 chat completion (1,845 tokens, about $0.0033) |
+| TCG API | 1 | OP07-109 search. Today's running total is **4 of 100** (`X-RateLimit-Remaining` 96) |
+
+---
+
+## LC-04: Grok `grok-4.3` + TCG API, four-photo batch (P-02 to P-05)
+
+- **Date:** 2026-12-03
+- **Method:** the LC-03 script, with the same model (`grok-4.3`), prompt, schema, `detail: "high"`, `temperature: 0` and `store: false`. One change: the `data:` URL's MIME type now comes from the file's signature, because one file's extension didn't match its contents.
+  - Each photo got one independent request. Grok received only the image, with no filename, expected name, number or printing.
+  - The keys and image payloads were kept out of the terminal output and logs.
+  - The model check ran once, before P-02, and confirmed `grok-4.3` with `input_modalities` ["text", "image"]. It was skipped for P-03 to P-05.
+- **Lookups:** each number Grok returned was searched in TCG API **exactly as returned**. No photo in the batch repeated another's number, so no lookup was reused. P-03 and P-05 repeat numbers from LC-02 and LC-03, and were searched again anyway.
+- **Photos:** all four are kept outside the repo. Each opened locally with Pillow before it was sent.
+
+| Case | Photo | Format sent | Size | Notes |
+|---|---|---|---|---|
+| P-02 | glare photo | JPEG, 1200×1200 | 396 KB | — |
+| P-03 | clear photo | PNG, 455×642 | 735 KB | Same size and dimensions as P-01 (LC-03). Likely the same image, but this couldn't be confirmed by hash because the LC-03 copy has moved. |
+| P-04 | clear photo | **PNG** (the file's extension is `.jpg`), 600×838 | 241 KB | Sent as `image/png` to match its real contents |
+| P-05 | clear photo | **WebP**, 286×400 | 33 KB | **No conversion.** It was sent as `image/webp`, which Grok accepted. |
+
+### Grok readings
+
+| Case | `card_number` returned | Conf. | `name` returned | Conf. | `rarity_mark` | Other fields | Time | Tokens (prompt / image / output / reasoning / total) | Cost |
+|---|---|---|---|---|---|---|---|---|---|
+| P-02 (glare) | **"OP05-119 R2"** | high | **モンキー・D・ルフィ** (Japanese) | high | R | language Japanese, `in_sleeve_or_toploader` true, `parallel_hints` [foil, holo effects, special illustration] | 13.46 s | 2,061 / 1,446 / 120 / 1,134 / 3,315 | $0.0056 |
+| P-03 | "OP07-109" | high | Monkey.D.Luffy | high | null | English, no hints. **Identical to P-01's reading.** | 14.20 s | 932 / 317 / 71 / 967 / 1,970 | $0.0028 |
+| P-04 | **"OP01-016 R 1"** | high | Nami | high | R | English, no hints | 8.08 s | 1,130 / 515 / 72 / 698 / 1,900 | $0.0029 |
+| P-05 | "OP12-031" | high | Tashigi | high | R | English, color Green, no hints | 10.13 s | 734 / 119 / 103 / 815 / 1,652 | $0.0028 |
+
+Costs come from the response's `cost_in_usd_ticks` (10⁻¹⁰ USD per tick). The four reads together cost about **$0.0141**. Every result had `readable` true and an empty `unreadable_fields`.
+
+### TCG API lookups (exactly the returned number)
+
+| Case | Query sent | Result |
+|---|---|---|
+| P-02 | `OP05-119 R2` | HTTP 200, **0 rows** |
+| P-03 | `OP07-109` | HTTP 200, 11 rows. **The same `id` values as LC-01 and LC-03** (see the LC-03 table) |
+| P-04 | `OP01-016 R 1` | HTTP 200, **0 rows** |
+| P-05 | `OP12-031` | HTTP 200, 6 rows. **The same `id` values as LC-02 A** (see the LC-02 table) |
+
+**P-05 candidates (OP12-031):**
+
+| `id` | `tcgplayer_id` | Name | Set | Finish |
+|---|---|---|---|---|
+| 705915 | 643760 | Tashigi | Legacy of the Master | Foil |
+| 705982 | 643761 | Tashigi (Alternate Art) | Legacy of the Master | Foil |
+| 2164235 | 706321 | Tashigi | ST-32: Starter Deck 32 GREEN Roronoa Zoro | Normal |
+| 686072 | 656646 | Tashigi (Zoro Deck) | Learn Together Deck Set | Normal |
+| 746413 | 657112 | Tashigi (Store Treasure Cup 2025) | One Piece Promotion Cards | Foil |
+| 747284 | 657114 | Tashigi (Treasure Cup 2025) | One Piece Promotion Cards | Foil |
+
+**P-03 candidates (OP07-109):** these are the same 11 rows as LC-03. If P-03 is the same card as P-01, the expected match is 704647, Monkey.D.Luffy (TR), Two Legends.
+
+### Results
+
+**Clear images (P-03, P-04, P-05):**
+
+| Case | Number read | Candidates surfaced? | Exact printing pass/fail |
+|---|---|---|---|
+| P-03 | OP07-109 | Yes, 11 | **PASS.** On 2026-12-03 the user confirmed it is 704647, Monkey.D.Luffy (TR), Two Legends, which was among the candidates. |
+| P-04 | "OP01-016 R 1" | **No.** 0 rows, because the extra text broke the search | **Fail (search didn't surface it).** The printing still needs the user's confirmation. |
+| P-05 | OP12-031 | Yes, 6 | **PASS.** On 2026-12-03 the user confirmed it is 705982, Tashigi (Alternate Art), Legacy of the Master, Foil, which was among the candidates. Grok returned `parallel_hints: []` for this alternate art, so it gave no sign of the special printing. |
+
+**Glare image (P-02), reported separately:**
+
+| Case | Number read | Candidates surfaced? | Exact printing pass/fail |
+|---|---|---|---|
+| P-02 | "OP05-119 R2" (high confidence despite glare) | **No.** 0 rows | **Fail (search didn't surface it).** The user must confirm the true card. Grok did not flag glare: `readable` true, `unreadable_reason` null. |
+
+### Findings
+
+1. **Grok sometimes returns more than the card number** in `card_number`. It added the rarity and a trailing digit ("OP05-119 R2", "OP01-016 R 1"), and the exact-text search then returned nothing. This happened in 2 of 4 photos.
+   - **App implication:** pull out the card-number pattern (for example `[A-Z]{2,3}\d{0,2}-\d{3}`) from Grok's text before searching. Also tighten the schema with a `pattern` on `card_number`, if xAI's strict schema supports it.
+   - Whether the cleaned numbers (OP05-119, OP01-016) surface the right cards was **not tested**. The batch used only the exact returned text, as instructed.
+2. **The glare photo was read as a Japanese card in a sleeve or toploader.** It is the only non-English reading so far. TCG API's catalog comes from TCGplayer, which lists English printings, so a Japanese printing may not be in it even with a clean number. This is untested.
+3. **Grok gave "high" confidence on every field, every time,** including the glare photo and both malformed numbers. Its self-reported confidence did not predict search failure, so the app should not rely on it to skip the confirmation step.
+4. **P-03 was repeatable:** its output was identical to P-01. Most of the prompt was cached the second time (896 cached prompt tokens), so it cost $0.0028 against $0.0033.
+5. **Image tokens scale with resolution:** 119 tokens at 286×400, 317 at 455×642, 515 at 600×838 and 1,446 at 1200×1200. Reasoning tokens (698–1,134) still cost more than the image in every case. Latency was 8–14 s.
+6. **WebP and a mislabelled PNG both worked** when sent with their true MIME type. Neither needed conversion.
+7. **Same-day ID repeat:** the OP07-109 and OP12-031 searches returned the same IDs as LC-01 and LC-02 A. **Stability across days is still unverified.**
+
+### Requests used in LC-04
+
+| Provider | Requests | Detail |
+|---|---|---|
+| xAI | 5 | 1 model check, plus 4 chat completions totalling 8,837 tokens, about $0.0141 |
+| TCG API | 4 | One search per photo. **Today's running total: 8 of 100** (`X-RateLimit-Remaining` 92) |
+
+**Today's totals, LC-01 to LC-04:** 8 TCG API requests, and 7 xAI requests (2 model checks and 5 vision reads, about $0.0174).
+
+---
+
+## LC-04a: follow-up with cleaned card codes (P-02 and P-04)
+
+- **Date:** 2026-12-03
+- **Scope:** LC-04's original results above stand unchanged. This follow-up reuses the **existing** Grok outputs from LC-04, with no new Grok requests. It pulls the card code out of each `card_number` and runs one TCG API search per cleaned code.
+- **Ground truth (from the user):** P-04 is the **Nami parallel from Romance Dawn**. P-02 is a **Japanese Monkey.D.Luffy Secret Rare**.
+
+### Step 1: card-code extraction
+
+The script applied the pattern `\b(?:OP|ST|EB|PRB|P)\d{0,2}-\d{3}\b` to each saved `card_number` and removed duplicate matches. This ran locally, with no API calls.
+
+| Case | Grok `card_number` | Codes found | Extraction result |
+|---|---|---|---|
+| P-02 (glare) | "OP05-119 R2" | OP05-119 | **Pass.** Exactly one code |
+| P-03 | "OP07-109" | OP07-109 | Pass (no change) |
+| P-04 | "OP01-016 R 1" | OP01-016 | **Pass.** Exactly one code |
+| P-05 | "OP12-031" | OP12-031 | Pass (no change) |
+
+**Rule (user decision, 2026-12-03):** if a future scan contains **more than one valid card code**, the app asks the collector which one to search. It never picks one itself. If there are no codes, the app falls back to manual search by name or number.
+
+### Step 2: TCG API search with the cleaned codes
+
+**P-04, `GET /v1/search?q=OP01-016&game=one-piece-card-game&page=1`:** HTTP 200 in 0.97 s, with 12 rows (`has_more` false).
+
+| `id` | `tcgplayer_id` | Name | Set | Rarity | Finish | `market_price` (2026-12-03) |
+|---|---|---|---|---|---|---|
+| 704952 | 454534 | Nami | Romance Dawn | R | Foil | $2.61 |
+| **705293** | **454536** | **Nami (Parallel)** | **Romance Dawn** | R | Foil | $473.44 |
+| 677228 | 602796 | Nami | One Piece Demo Deck Cards | R | Normal | $1.98 |
+| 2164166 | 706310 | Nami | ST-31: Starter Deck 31 RED Monkey.D.Luffy | R | Normal | $0.47 |
+| 686041 | 656656 | Nami - OP01-016 (Luffy Deck) | Learn Together Deck Set | R | Normal | $0.56 |
+| 732069 | 587966 | Nami (OP01-016) (Manga) | Premium Booster -The Best- | R | Foil | $1,985.18 |
+| 706658 | 527035 | Nami (SP) | Awakening of the New Era | R | Foil | $506.55 |
+| 2322847 | 712884 | Nami (OP01-016) (SP) | Extra Booster: One Piece Heroine's Edition Vol. 2 | R | Foil | $264.26 |
+| 747377 | 557286 | Nami (English Version 1st Anniversary Set) | One Piece Promotion Cards | R | Foil | $339.47 |
+| 746315 | 523775 | Nami (Gift Collection 2023) | One Piece Promotion Cards | R | Foil | $56.11 |
+| 746582 | 485265 | Nami - OP01-016 (Alternate Art) | One Piece Promotion Cards | PR | Foil | $62.24 |
+| 746146 | 527619 | Nami - OP01-016 (Ultra Deck: The Three Captains) | One Piece Promotion Cards | R | Foil | $3.22 |
+
+**P-02, `GET /v1/search?q=OP05-119&game=one-piece-card-game&page=1`:** HTTP 200 in 0.98 s, with 10 rows (`has_more` false).
+
+| `id` | `tcgplayer_id` | Name | Set | Rarity | Finish | `market_price` (2026-12-03) |
+|---|---|---|---|---|---|---|
+| 706354 | 527024 | Monkey.D.Luffy (119) | Awakening of the New Era | SEC | Foil | $25.70 |
+| 706562 | 530122 | Monkey.D.Luffy (119) (Alternate Art) | Awakening of the New Era | SEC | Foil | $147.31 |
+| 706663 | 527026 | Monkey.D.Luffy (119) (Alternate Art) (Manga) | Awakening of the New Era | SEC | Normal | null |
+| 747190 | 635479 | Monkey.D.Luffy (119) (English Version 2nd Anniversary Set) | One Piece Promotion Cards | SEC | Foil | $68.76 |
+| 707095 | 632503 | Monkey.D.Luffy (119) (SP) | A Fist of Divine Speed | SEC | Foil | $5,624.99 |
+| 707096 | 632504 | Monkey.D.Luffy (119) (SP) (Gold) | A Fist of Divine Speed | SEC | Foil | $13,000.00 |
+| 732075 | 586960 | Monkey.D.Luffy (OP05-119) (Alternate Art) | Premium Booster -The Best- | SEC | Foil | $218.35 |
+| 732164 | 587963 | Monkey.D.Luffy (OP05-119) (Manga) | Premium Booster -The Best- | SEC | Foil | null |
+| 731660 | 594325 | Monkey.D.Luffy (OP05-119) (Reprint) | Premium Booster -The Best- | SEC | Foil | $28.10 |
+| 708873 | 596915 | Monkey.D.Luffy (Wanted Poster) | Emperors in the New World | SEC | Foil | $586.98 |
+
+### Step 3: exact-printing match (recorded separately from extraction)
+
+| Case | Card code extraction | Candidates surfaced | Exact printing in candidates? | Result |
+|---|---|---|---|---|
+| P-04 (clear) | Pass (OP01-016) | Yes, 12 | **Yes:** 705293, Nami (Parallel), Romance Dawn | **PASS** after cleaning. LC-04's original exact-text result (fail, 0 rows) still stands. |
+| P-02 (glare) | Pass (OP05-119) | Yes, 10 SEC rows | **No.** None of the rows is labelled Japanese, and the rows have no language field. The names point to TCGplayer's English catalog, for example "(English Version 2nd Anniversary Set)". | **Code recognition: PASS. Exact printing: missing from results.** The Japanese printing isn't among the `one-piece-card-game` results. This was recorded as a catalog gap, not a vision or search failure (user decision, 2026-12-03). |
+
+### Findings
+
+1. **Cleaning the code fixed both search failures.** The exact Grok text returned 0 rows for both. The cleaned codes returned 12 and 10 rows. The app must pull out the code before searching, and must ask the collector to choose when more than one code is found.
+2. **The Nami parallel is a separate row with its own price.** Its `id` is 705293, and it costs $473.44 against $2.61 for the regular, 704952. Both share rarity R and finish Foil, so only the name suffix and the image separate them (as in LC-01 finding 4).
+3. **Grok gave no sign of the Nami parallel.** It returned `parallel_hints: []` and `rarity_mark` "R". This confirms the LC-03 decision that Grok's hints never filter candidates.
+4. **The Japanese printing wasn't in the results for OP05-119.** A collector with that card would see only English candidates.
+
+   **Decisions (user, 2026-12-03):**
+   - **The card-code cleanup rule stays.**
+   - **The first version covers English printings only.**
+   - **If the correct printing isn't listed,** the app offers manual search by name or number. The collector must confirm an exact catalog match before anything is saved.
+   - **Broader Japanese catalog coverage is unverified.** That covers other cards and any separate Japanese game slug. This test showed only that one Japanese printing was absent from one search.
+5. P-02's "special illustration" hint is unconfirmed. The user said only "Secret Rare", without naming the artwork, and no English row was chosen for comparison.
+
+### Requests used in LC-04a
+
+| Provider | Requests |
+|---|---|
+| xAI | **0.** The saved LC-04 outputs were reused. |
+| TCG API | **2** (OP01-016 and OP05-119). **Today's running total: 10 of 100** (`X-RateLimit-Remaining` 90) |
+
+---
+
+## Still to do for §9.1
+
+- **Japanese coverage (out of scope for the first version):** whether TCG API covers Japanese printings more broadly is unverified. Revisit only if the scope changes.
+
+- **Step 1:** search the user's other chosen numbers. Record which printing each card truly is before searching. So far one regular/parallel pair (OP12-031) and two reprint cases (OP07-109, OP12-031 in ST-32) are covered.
+- **Step 3 (deferred):** repeat the LC-01 and LC-02 A searches on a later day and confirm that every `id` is unchanged.
+- **Step 5:** run more photos through Grok, including glare and similar-variant cases (§7.1). Only P-01 has been run so far.
