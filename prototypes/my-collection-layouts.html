@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Collection – layout prototype</title>
+<style>
+  :root {
+    --red: #b3262d;
+    --red-dark: #8a1b21;
+    --tan: #d9bf8c;
+    --tan-light: #f3e8cf;
+    --tan-dark: #a8854a;
+    --ink: #2b2118;
+    --white: #fffdf8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, "Times New Roman", serif; background: var(--tan-light); color: var(--ink); }
+  header { background: var(--red); color: var(--white); padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; border-bottom: 6px solid var(--tan); }
+  header h1 { margin: 0; font-size: 1.4rem; letter-spacing: .04em; }
+  header .note { font-size: .8rem; opacity: .85; margin-left: auto; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 24px; background: var(--white); border-bottom: 2px solid var(--tan); }
+  .switcher { display: inline-flex; border: 2px solid var(--red); border-radius: 6px; overflow: hidden; }
+  .switcher button { border: 0; background: var(--white); color: var(--red); padding: 8px 14px; font: inherit; font-weight: bold; cursor: pointer; }
+  .switcher button + button { border-left: 2px solid var(--red); }
+  .switcher button.active { background: var(--red); color: var(--white); }
+  .actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn { border: 2px solid var(--red); background: var(--red); color: var(--white); padding: 8px 14px; border-radius: 6px; font: inherit; font-weight: bold; cursor: pointer; }
+  .btn.alt { background: var(--white); color: var(--red); }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.small { padding: 4px 10px; font-size: .85rem; }
+  main { padding: 24px; max-width: 1100px; margin: 0 auto; }
+  .layout { display: none; }
+  .layout.active { display: block; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .75rem; font-weight: bold; background: var(--tan); color: var(--ink); }
+  .badge.reserved { background: var(--red); color: var(--white); }
+  .num { font-family: Consolas, monospace; font-size: .9rem; }
+
+  /* Layout 1: Straw Hat Clean */
+  table { width: 100%; border-collapse: collapse; background: var(--white); border: 2px solid var(--tan-dark); }
+  th { background: var(--tan); text-align: left; padding: 10px 12px; border-bottom: 2px solid var(--tan-dark); }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--tan); }
+  tr:nth-child(even) td { background: #fbf5e6; }
+  td.qty, th.qty { text-align: center; }
+
+  /* Layout 2: Wanted Poster */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px; }
+  /* Poster = outer wrapper (soft shadow) > .poster (dark worn edge, wavy clip) > .paper (parchment, slightly inset clip).
+     Clip polygons, stains, creases and curls are generated per card in JS so each wear pattern is stable. */
+  .poster-wrap { position: relative; filter: drop-shadow(3px 4px 3px rgba(80,50,20,.35)); }
+  .poster { height: 100%; background: #a8896a; }
+  .paper {
+    position: relative; height: 100%; padding: 16px 14px 14px; text-align: center;
+    background-color: #efdfb6;
+  }
+  /* faint paper grain, under the text */
+  .paper::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='4'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .24  0 0 0 0 .1  0 0 0 .2 0'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>");
+  }
+  .paper > * { position: relative; }
+  /* mottling: soft irregular amber and cream patches from low-frequency noise; size, position and strength are set per card */
+  .paper > .mot { position: absolute; inset: 0; pointer-events: none; }
+  .mot.amber { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='360' height='360'><filter id='a' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.011' numOctaves='3' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .78  0 0 0 0 .5  0 0 0 0 .2  2.6 0 0 0 -1.1'/></filter><rect width='360' height='360' filter='url(%23a)'/></svg>"); }
+  .mot.cream { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='360' height='360'><filter id='c' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.009' numOctaves='3' seed='19' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .97  0 0 0 0 .88  2.6 0 0 0 -1.2'/></filter><rect width='360' height='360' filter='url(%23c)'/></svg>"); }
+  /* curled corner: .curl carries the soft shadow, .flap is the folded-over paper */
+  .curl { position: absolute; width: 5%; height: 3.6%; pointer-events: none; }
+  .curl .flap { width: 100%; height: 100%; }
+  .curl-tr { top: 0; right: 0; filter: drop-shadow(-1px 1px 2px rgba(60,35,10,.13)); }
+  .curl-tr .flap { clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(to bottom left, #e8d9b0, #f2e6c4); }
+  .curl-tl { top: 0; left: 0; filter: drop-shadow(1px 1px 2px rgba(60,35,10,.13)); }
+  .curl-tl .flap { clip-path: polygon(100% 0, 0 100%, 100% 100%); background: linear-gradient(to bottom right, #e8d9b0, #f2e6c4); }
+  .curl-br { bottom: 0; right: 0; filter: drop-shadow(-1px -1px 2px rgba(60,35,10,.13)); }
+  .curl-br .flap { clip-path: polygon(0 100%, 100% 0, 0 0); background: linear-gradient(to top left, #e8d9b0, #f2e6c4); }
+  .curl-bl { bottom: 0; left: 0; filter: drop-shadow(1px -1px 2px rgba(60,35,10,.13)); }
+  .curl-bl .flap { clip-path: polygon(100% 100%, 0 0, 100% 0); background: linear-gradient(to top right, #e8d9b0, #f2e6c4); }
+  .poster .wanted { font-size: 1.5rem; font-weight: bold; letter-spacing: .15em; border-bottom: 3px double var(--ink); padding-bottom: 4px; }
+  .poster .photo { height: 90px; margin: 10px 0; border: 2px dashed var(--tan-dark); display: grid; place-items: center; color: var(--tan-dark); font-size: .8rem; background: var(--tan-light); }
+  .poster h3 { margin: 4px 0; font-size: 1.05rem; }
+  .poster .bounty { font-size: 1.3rem; font-weight: bold; color: var(--red-dark); margin-top: 8px; }
+  .poster .badge { margin-top: 6px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-bottom: 18px; }
+  .controls label { display: flex; flex-direction: column; font-weight: bold; font-size: .85rem; gap: 4px; }
+  .controls input, .controls select { padding: 8px; font: inherit; border: 2px solid var(--tan-dark); border-radius: 4px; background: var(--white); min-width: 220px; }
+  .controls .count { font-size: .85rem; color: var(--tan-dark); margin-left: auto; }
+  .empty { padding: 24px; text-align: center; background: var(--white); border: 2px dashed var(--tan-dark); }
+  .price { font-size: .85rem; margin-top: 4px; }
+  .price.none { color: var(--tan-dark); font-style: italic; }
+
+  /* Layout 3: Ship's Log */
+  .log { display: grid; grid-template-columns: 1fr 1.2fr; border: 2px solid var(--tan-dark); background: var(--white); min-height: 380px; }
+  .log ul { list-style: none; margin: 0; padding: 0; border-right: 2px solid var(--tan-dark); }
+  .log li { padding: 12px 14px; border-bottom: 1px solid var(--tan); cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .log li:hover { background: var(--tan-light); }
+  .log li.sel { background: var(--red); color: var(--white); }
+  .log li.sel .num { color: var(--tan-light); }
+  .detail { padding: 20px; background: repeating-linear-gradient(var(--white), var(--white) 31px, var(--tan) 32px); }
+  .detail h2 { margin-top: 0; color: var(--red-dark); }
+  .detail dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; }
+  .detail dt { font-weight: bold; }
+  .detail dd { margin: 0; }
+  @media (max-width: 700px) { .log { grid-template-columns: 1fr; } .log ul { border-right: 0; border-bottom: 2px solid var(--tan-dark); } }
+
+  /* Modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(43,33,24,.55); display: none; place-items: center; z-index: 10; }
+  .modal-bg.open { display: grid; }
+  .modal { background: var(--white); border: 3px solid var(--red); border-radius: 8px; padding: 22px; width: min(480px, 92vw); }
+  .modal h2 { margin-top: 0; color: var(--red-dark); }
+  .modal input[type=text] { width: 100%; padding: 8px; font: inherit; border: 2px solid var(--tan-dark); border-radius: 4px; }
+  .cand { border: 2px solid var(--tan); border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .cand:hover, .cand.picked { border-color: var(--red); background: var(--tan-light); }
+  .modal .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--white); padding: 10px 18px; border-radius: 6px; display: none; z-index: 20; }
+  .toast.show { display: block; }
+  .proto-note { font-size: .8rem; color: var(--tan-dark); margin-top: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚓ My Collection</h1>
+  <span class="note">Prototype · chosen direction: Wanted Poster · fictional sample cards · nothing is saved</span>
+</header>
+
+<div class="bar">
+  <div class="switcher" id="switcher">
+    <button data-layout="table">Straw Hat Clean</button>
+    <button data-layout="grid" class="active">Wanted Poster ★ chosen</button>
+    <button data-layout="log">Ship's Log</button>
+  </div>
+  <div class="actions">
+    <button class="btn" id="scanBtn">📷 Scan Card</button>
+    <button class="btn alt" id="searchBtn">🔍 Manual Search</button>
+  </div>
+</div>
+
+<main>
+  <section id="table" class="layout"></section>
+  <section id="grid" class="layout active">
+    <div class="controls">
+      <label>Search my collection
+        <input type="text" id="collSearch" placeholder="Name or card number">
+      </label>
+      <label>Sort by
+        <select id="collSort">
+          <option value="newest">Newest added</option>
+          <option value="oldest">Oldest added</option>
+          <option value="priceHigh">Price: high to low</option>
+          <option value="priceLow">Price: low to high</option>
+          <option value="nameAZ">Name: A–Z</option>
+          <option value="nameZA">Name: Z–A</option>
+        </select>
+      </label>
+      <span id="collCount" class="count"></span>
+    </div>
+    <div id="gridItems"></div>
+  </section>
+  <section id="log" class="layout"></section>
+  <p class="proto-note">Reserved = one copy is held for an accepted trade and cannot be removed or re-offered. Available = quantity − reserved.</p>
+</main>
+
+<div class="modal-bg" id="scanModal">
+  <div class="modal">
+    <h2>Scan Card</h2>
+    <div id="scanBody"></div>
+  </div>
+</div>
+<div class="modal-bg" id="searchModal">
+  <div class="modal">
+    <h2>Manual Search</h2>
+    <div id="searchStep">
+      <input type="text" id="searchInput" placeholder="Find a new card by name or number, e.g. FX01-014">
+      <div id="searchResults"></div>
+      <div class="row"><button class="btn alt" data-close>Close</button></div>
+    </div>
+    <div id="confirmStep" hidden></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  // Fictional sample cards — not real One Piece TCG data.
+  const cards = [
+    { id: 1, name: "Captain Redbeard", number: "FX01-001", printing: "Regular", qty: 3, reserved: 0, added: 1, price: 2.5 },
+    { id: 2, name: "Captain Redbeard", number: "FX01-001", printing: "Alternate Art", qty: 1, reserved: 1, added: 2, price: 24.0 },
+    { id: 3, name: "Navigator Mira", number: "FX01-014", printing: "Regular", qty: 2, reserved: 0, added: 3, price: 0.75 },
+    { id: 4, name: "Cook Bartolo", number: "FX01-027", printing: "Parallel", qty: 1, reserved: 0, added: 4, price: null },
+    { id: 5, name: "Sea King Gorrun", number: "FX02-009", printing: "Regular", qty: 4, reserved: 0, added: 5, price: 1.2 },
+    { id: 6, name: "Shipwright Tamsin", number: "FX02-031", printing: "Manga Rare", qty: 1, reserved: 0, added: 6, price: 60.0 },
+  ];
+  // added: order the entry was first added (higher = newer). price: sample USD estimate, null = none.
+  const avail = c => c.qty - c.reserved;
+  const resBadge = c => c.reserved ? `<span class="badge reserved">${c.reserved} reserved</span>` : "";
+  let selected = 1;
+
+  function render() {
+    document.getElementById("table").innerHTML = `
+      <table>
+        <thead><tr><th>Name</th><th>Number</th><th>Printing</th><th class="qty">Qty</th><th>Status</th></tr></thead>
+        <tbody>${cards.map(c => `<tr>
+          <td>${c.name}</td><td class="num">${c.number}</td><td>${c.printing}</td>
+          <td class="qty">${c.qty}</td>
+          <td>${resBadge(c)} <span class="badge">${avail(c)} available</span></td></tr>`).join("")}
+        </tbody>
+      </table>`;
+
+    renderGrid();
+
+    const s = cards.find(c => c.id === selected);
+    document.getElementById("log").innerHTML = `
+      <div class="log">
+        <ul>${cards.map(c => `<li class="${c.id === selected ? "sel" : ""}" data-id="${c.id}">
+          <span>${c.name}<br><span class="num">${c.number} · ${c.printing}</span></span>
+          <strong>×${c.qty}</strong></li>`).join("")}</ul>
+        <div class="detail">
+          <h2>${s.name}</h2>
+          <dl>
+            <dt>Number</dt><dd class="num">${s.number}</dd>
+            <dt>Printing</dt><dd>${s.printing}</dd>
+            <dt>Quantity</dt><dd>${s.qty}</dd>
+            <dt>Reserved</dt><dd>${s.reserved ? s.reserved + " (held for an accepted trade)" : "None"}</dd>
+            <dt>Available</dt><dd>${avail(s)}</dd>
+            <dt>Price</dt><dd>Not loaded (sample)</dd>
+          </dl>
+          <p>
+            <button class="btn small" data-act="list">List for trade</button>
+            <button class="btn small alt" data-act="remove">Remove one</button>
+          </p>
+        </div>
+      </div>`;
+  }
+
+  const priceHtml = p => p == null
+    ? `<div class="price none">No price estimate</div>`
+    : `<div class="price">~$${p.toFixed(2)} est. (sample)</div>`;
+  // Price sorts: cards with no estimate always go last.
+  const byPrice = dir => (a, b) => (a.price == null) - (b.price == null) || dir * ((a.price ?? 0) - (b.price ?? 0));
+  const sorters = {
+    newest: (a, b) => b.added - a.added,
+    oldest: (a, b) => a.added - b.added,
+    priceHigh: byPrice(-1),
+    priceLow: byPrice(1),
+    nameAZ: (a, b) => a.name.localeCompare(b.name) || a.number.localeCompare(b.number),
+    nameZA: (a, b) => b.name.localeCompare(a.name) || a.number.localeCompare(b.number),
+  };
+  // ---- Poster wear: deterministic per card (keyed by card id), so search/sort never changes it ----
+  function rng(seed) {
+    return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  const hashStr = s => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const ST = (x, y, rx, ry, a, c = "196,120,52") => ({ x, y, rx, ry, a, c });  // stain
+  const WEAR = {  // hand-set patterns for the six sample cards
+    1: { seed: 11, curl: null, crease: { type: "diag", angle: 145, pos: 46, a: .16 },
+         stains: [ST(15, 12, 55, 40, .3), ST(82, 92, 45, 35, .2, "150,95,45")] },
+    2: { seed: 23, curl: "br", crease: { type: "horiz", pos: 40, a: .09 },
+         stains: [ST(100, 45, 40, 50, .3), ST(10, 85, 45, 30, .22)] },
+    3: { seed: 37, curl: null, crease: { type: "none" },
+         stains: [ST(50, 0, 60, 30, .3), ST(5, 95, 40, 35, .26, "150,95,45")] },
+    4: { seed: 41, curl: null, crease: { type: "diag", angle: 35, pos: 55, a: .15 },
+         stains: [ST(78, 62, 35, 30, .26), ST(8, 8, 40, 30, .2, "150,95,45")] },
+    5: { seed: 59, curl: "bl", crease: { type: "vert", pos: 52, a: .05 },
+         stains: [ST(50, 100, 70, 35, .32), ST(95, 8, 35, 30, .22)] },
+    6: { seed: 73, curl: null, crease: { type: "horiz", pos: 68, a: .13 },
+         stains: [ST(30, 55, 30, 28, .2, "150,95,45"), ST(92, 100, 45, 35, .28)] },
+  };
+  const wearCache = new Map();
+  function wearFor(c) {  // cards added later get a stable, generated pattern
+    if (WEAR[c.id]) return WEAR[c.id];
+    if (!wearCache.has(c.id)) {
+      const r = rng(hashStr(c.number + "|" + c.printing));
+      const type = ["diag", "diag", "horiz", "vert", "none"][Math.floor(r() * 5)];
+      wearCache.set(c.id, {
+        seed: Math.floor(r() * 1e6),
+        curl: r() < .15 ? ["tl", "tr", "br", "bl"][Math.floor(r() * 4)] : null,
+        crease: { type, angle: r() < .5 ? 35 + r() * 15 : 125 + r() * 20, pos: 30 + r() * 40, a: .06 + r() * .1 },
+        stains: [ST(r() * 100, r() * 100, 40, 35, .22), ST(r() * 100, r() * 100, 45, 35, .2, "150,95,45")],
+      });
+    }
+    return wearCache.get(c.id);
+  }
+  // Gently wavy outline with small nicks and fine tears, clockwise as percentages; optional tiny cut corner for a curl tip.
+  function outline(w) {
+    const r = rng(w.seed), N = { top: 130, right: 150, bottom: 130, left: 150 }, pts = [];
+    const edges = ["top", "right", "bottom", "left"];
+    // Small nicks and fine tears: edge weights and positions come from the card's seed, so placement differs per card.
+    // Events cluster unevenly, which leaves smooth stretches of edge.
+    const events = { top: [], right: [], bottom: [], left: [] };
+    const weights = edges.map(() => r() ** 1.3 + .25), wSum = weights.reduce((a, b) => a + b, 0);
+    for (let i = 0, total = 18 + Math.floor(r() * 8); i < total; i++) {
+      let pick = r() * wSum, ei = 0;
+      while (pick > weights[ei] && ei < 3) pick -= weights[ei++];
+      const list = events[edges[ei]];
+      const at = list.length && r() < .6 ? Math.min(.97, Math.max(.03, list[Math.floor(r() * list.length)].at + (r() - .5) * .08)) : .04 + r() * .92;
+      list.push(r() < .55
+        ? { at, half: .01 + r() * .014, depth: .5 + r() * .8 }     // shallow nick
+        : { at, half: .005 + r() * .005, depth: 1 + r() * .9 }); // fine tear
+    }
+    for (const e of edges) {
+      const n = N[e], p1 = r() * 6.28, p2 = r() * 6.28, f1 = 1.2 + r() * 1.3, f2 = 4 + r() * 3;
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        let off = .9 + .5 * Math.sin(t * 6.283 * f1 + p1) + .15 * Math.sin(t * 6.283 * f2 + p2) + (r() - .5) * .12;
+        for (const k of events[e]) {
+          const d = Math.abs(t - k.at);
+          if (d < k.half) off += k.depth * (1 - d / k.half) + (r() - .5) * .3;
+        }
+        off = Math.max(off, 0);
+        pts.push(e === "top" ? [t * 100, off] : e === "right" ? [100 - off, t * 100] : e === "bottom" ? [100 - t * 100, 100 - off] : [off, 100 - t * 100]);
+      }
+    }
+    const Lx = 5, Ly = 3.6;
+    return pts.filter(([x, y]) => {
+      switch (w.curl) {
+        case "tr": return (100 - x) / Lx + y / Ly >= 1;
+        case "tl": return x / Lx + y / Ly >= 1;
+        case "br": return (100 - x) / Lx + (100 - y) / Ly >= 1;
+        case "bl": return x / Lx + (100 - y) / Ly >= 1;
+        default: return true;
+      }
+    });
+  }
+  const poly = pts => `polygon(${pts.map(p => p[0].toFixed(2) + "% " + p[1].toFixed(2) + "%").join(",")})`;
+  function paperBg(w) {
+    const layers = w.stains.map(s => `radial-gradient(ellipse ${s.rx}% ${s.ry}% at ${s.x}% ${s.y}%, rgba(${s.c},${s.a}), transparent)`);
+    const cr = w.crease;
+    if (cr.type !== "none") {
+      const ang = cr.type === "horiz" ? 180 : cr.type === "vert" ? 90 : cr.angle, p = cr.pos;
+      layers.unshift(`linear-gradient(${ang}deg, transparent calc(${p}% - 1px), rgba(90,60,25,${cr.a}) ${p}%, rgba(255,250,235,${(cr.a * 1.8).toFixed(3)}) calc(${p}% + 1.5px), transparent calc(${p}% + 3px))`);
+    }
+    return layers.join(",");
+  }
+  // Per-card mottling derived from the card's seed: some lean amber, some lean cream; patch scale and placement differ.
+  function mottleHtml(w) {
+    const r = rng(w.seed + 9001), lean = r();
+    const layer = (cls, op) => `<i class="mot ${cls}" style="background-size:${Math.round(240 + r() * 300)}px;background-position:${Math.round(r() * 360)}px ${Math.round(r() * 360)}px;opacity:${op.toFixed(2)}"></i>`;
+    return layer("amber", .12 + .3 * lean) + layer("cream", .15 + .35 * (1 - lean));
+  }
+  function posterHtml(c) {
+    const w = wearFor(c), pts = outline(w);
+    const inner = pts.map(([x, y]) => [x + (50 - x) * .012, y + (50 - y) * .012]);  // inset copy leaves a dark worn rim
+    return `<div class="poster-wrap">
+      <article class="poster" style="clip-path:${poly(pts)}">
+        <div class="paper" style="clip-path:${poly(inner)};background-image:${paperBg(w)}">
+          ${mottleHtml(w)}
+          <div class="wanted">WANTED</div>
+          <div class="photo">(artwork later)</div>
+          <h3>${c.name}</h3>
+          <div class="num">${c.number}</div>
+          <div>${c.printing}</div>
+          <div class="bounty">× ${c.qty}</div>
+          ${priceHtml(c.price)}
+          ${resBadge(c)} <span class="badge">${avail(c)} available</span>
+        </div>
+      </article>
+      ${w.curl ? `<div class="curl curl-${w.curl}"><div class="flap"></div></div>` : ""}
+    </div>`;
+  }
+
+  function renderGrid() {
+    const raw = document.getElementById("collSearch").value.trim();
+    const q = raw.toLowerCase();
+    const shown = cards
+      .filter(c => !q || c.name.toLowerCase().includes(q) || c.number.toLowerCase().includes(q))
+      .sort(sorters[document.getElementById("collSort").value]);
+    document.getElementById("collCount").textContent = `Showing ${shown.length} of ${cards.length} saved`;
+    document.getElementById("gridItems").innerHTML = shown.length
+      ? `<div class="grid">${shown.map(c => `
+      ${posterHtml(c)}`).join("")}</div>`
+      : `<div class="empty">No saved cards match “${raw.replace(/&/g, "&amp;").replace(/</g, "&lt;")}”.</div>`;
+  }
+  document.getElementById("collSearch").addEventListener("input", renderGrid);
+  document.getElementById("collSort").addEventListener("change", renderGrid);
+
+  function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
+  }
+
+  // Layout switcher
+  document.getElementById("switcher").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    document.querySelectorAll(".switcher button").forEach(x => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".layout").forEach(l => l.classList.toggle("active", l.id === b.dataset.layout));
+  });
+
+  // Ship's Log selection + detail actions
+  document.getElementById("log").addEventListener("click", e => {
+    const li = e.target.closest("li");
+    if (li) { selected = +li.dataset.id; render(); return; }
+    const act = e.target.dataset.act; if (!act) return;
+    const s = cards.find(c => c.id === selected);
+    if (act === "list") toast(avail(s) > 0 ? "Listed one available copy (simulated)" : "No available copy to list");
+    if (act === "remove") toast(avail(s) > 0 ? "Removed one copy (simulated)" : "Rejected: only copy is reserved");
+  });
+
+  // Close modals
+  document.querySelectorAll(".modal-bg").forEach(m => m.addEventListener("click", e => {
+    if (e.target === m || e.target.hasAttribute("data-close")) m.classList.remove("open");
+  }));
+
+  // Simulated Scan Card: fake photo → candidates → confirm
+  function addCard(c) {
+    const existing = cards.find(x => x.number === c.number && x.printing === c.printing);
+    if (existing) existing.qty++;
+    else cards.push({ id: Math.max(...cards.map(x => x.id)) + 1, ...c, qty: 1, reserved: 0, added: Math.max(...cards.map(x => x.added)) + 1, price: null });
+    render();
+    toast(existing ? `Quantity increased: ${c.name} (${c.printing}) ×${existing.qty}` : `Added ${c.name} (${c.printing})`);
+  }
+  const candidates = [
+    { name: "Navigator Mira", number: "FX01-014", printing: "Regular" },
+    { name: "Navigator Mira", number: "FX01-014", printing: "Parallel" },
+  ];
+  document.getElementById("scanBtn").onclick = () => {
+    const body = document.getElementById("scanBody");
+    body.innerHTML = `<p>Simulated photo upload…</p><p><strong>Reading card…</strong></p>`;
+    document.getElementById("scanModal").classList.add("open");
+    setTimeout(() => {
+      let pick = null;
+      body.innerHTML = `<p>Possible matches — confirm the exact printing:</p>
+        ${candidates.map((c, i) => `<div class="cand" data-i="${i}"><div><strong>${c.name}</strong><br><span class="num">${c.number}</span> · ${c.printing}</div></div>`).join("")}
+        <div class="row"><button class="btn alt" data-close>Cancel</button><button class="btn" id="confirmScan" disabled>Confirm &amp; add</button></div>`;
+      body.querySelectorAll(".cand").forEach(el => el.onclick = () => {
+        body.querySelectorAll(".cand").forEach(x => x.classList.remove("picked"));
+        el.classList.add("picked"); pick = candidates[+el.dataset.i];
+        body.querySelector("#confirmScan").disabled = false;
+      });
+      body.querySelector("#confirmScan").onclick = () => { addCard(pick); document.getElementById("scanModal").classList.remove("open"); };
+    }, 900);
+  };
+
+  // Simulated Manual Search
+  const searchStep = document.getElementById("searchStep");
+  const confirmStep = document.getElementById("confirmStep");
+  document.getElementById("searchBtn").onclick = () => {
+    searchStep.hidden = false; confirmStep.hidden = true;
+    document.getElementById("searchModal").classList.add("open");
+    document.getElementById("searchInput").value = "";
+    document.getElementById("searchInput").focus(); runSearch();
+  };
+  // Selecting a result only opens a confirmation step; nothing is added until Confirm.
+  function showConfirm(c) {
+    const owned = cards.find(x => x.number === c.number && x.printing === c.printing);
+    searchStep.hidden = true; confirmStep.hidden = false;
+    confirmStep.innerHTML = `<p>Add this exact printing?</p>
+      <div class="cand picked"><div><strong>${c.name}</strong><br><span class="num">${c.number}</span> · ${c.printing}</div></div>
+      <p>${owned ? `You already own ${owned.qty}. Confirming raises it to ${owned.qty + 1}.` : "Not in your collection yet. Confirming adds 1 copy."}</p>
+      <div class="row">
+        <button class="btn alt" data-close>Cancel</button>
+        <button class="btn alt" id="backBtn">Back to results</button>
+        <button class="btn" id="confirmSearch">Confirm &amp; add</button>
+      </div>`;
+    confirmStep.querySelector("#backBtn").onclick = () => { searchStep.hidden = false; confirmStep.hidden = true; };
+    confirmStep.querySelector("#confirmSearch").onclick = () => { addCard(c); document.getElementById("searchModal").classList.remove("open"); };
+  }
+  const searchPool = [
+    ...candidates,
+    { name: "Captain Redbeard", number: "FX01-001", printing: "Regular" },
+    { name: "Cook Bartolo", number: "FX01-027", printing: "Regular" },
+    { name: "Sea King Gorrun", number: "FX02-009", printing: "Parallel" },
+  ];
+  function runSearch() {
+    const q = document.getElementById("searchInput").value.trim().toLowerCase();
+    const hits = searchPool.filter(c => !q || c.name.toLowerCase().includes(q) || c.number.toLowerCase().includes(q));
+    const box = document.getElementById("searchResults");
+    box.innerHTML = hits.length ? hits.map((c, i) => `<div class="cand" data-i="${searchPool.indexOf(c)}"><div><strong>${c.name}</strong><br><span class="num">${c.number}</span> · ${c.printing}</div></div>`).join("") : "<p>No matches.</p>";
+    box.querySelectorAll(".cand").forEach(el => el.onclick = () => showConfirm(searchPool[+el.dataset.i]));
+  }
+  document.getElementById("searchInput").addEventListener("input", runSearch);
+
+  render();
+</script>
+</body>
+</html>

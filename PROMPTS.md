@@ -28,6 +28,307 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-03 — /prototype UI: My Collection layouts, Wanted Poster chosen and styled
+
+### Transcript
+
+This session began with the user running `/model`, which set the model to Sonnet 5.5. That command was run directly in Claude Code, and its output went to the user, not to Claude. The user's messages are copied word for word; all seven were pasted in. Claude's replies are the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls. Tool calls and raw tool output are left out. No API keys, card photos or private messages appeared in the conversation.
+
+**1. User:**
+
+> /prototype UI
+>
+> Build one standalone HTML prototype for My Collection with a switcher
+> for three layouts: Straw Hat Clean (table), Wanted Poster (tile grid),
+> and Ship's Log (list with a detail pane).
+>
+> Use the same fictional sample cards in each layout. Show card names,
+> numbers, printings, quantities, and a reserved copy. Include simulated
+> Scan Card and Manual Search actions. Use red, white, and straw-hat tan,
+> and leave out card artwork for this pass.
+>
+> Save it as prototypes/my-collection-layouts.html. Show me how to open
+> it and stop for feedback.
+
+**Claude:**
+
+I saved the prototype to `prototypes/my-collection-layouts.html`. I haven't opened it in a browser yet.
+
+**To open it** from the repo root in PowerShell:
+
+```powershell
+start prototypes\my-collection-layouts.html
+```
+
+You can also double-click the file in File Explorer. It's a single standalone file with no server or dependencies.
+
+**What's in it**
+- **Switcher** at the top for the three layouts:
+  - **Straw Hat Clean** is a table.
+  - **Wanted Poster** is a tile grid with a "WANTED" header on each tile and the quantity shown as the bounty. Each tile has a dashed "artwork later" placeholder, since you asked for no artwork this pass.
+  - **Ship's Log** is a list on the left with a detail pane on the right. Click a row to see its details. The detail pane has simulated "List for trade" and "Remove one" buttons.
+- **Sample cards:** the same six fictional cards appear in every layout, with name, number, printing and quantity. One Captain Redbeard Alternate Art copy is reserved. Each card shows a "reserved" badge and an "available" count.
+- **Scan Card:** it fakes a short read, then shows candidate printings. You pick one and confirm before it's added, as in the PRD flow.
+- **Manual Search:** this filters by name or number. Clicking a result adds it. Adding a card you already own increases its quantity.
+- **Reserved copy:** in Ship's Log, "Remove one" on the reserved Redbeard is rejected, because its only copy is reserved.
+- **Palette:** red, white and straw-hat tan. Nothing is saved, so a refresh resets everything.
+
+I'm stopping here for your feedback. Please tell me which layout works best, or whether you want elements mixed across layouts. Once you've picked, I'll record the decision in the PRD or prototype notes.
+
+**2. User:**
+
+> Update prototypes/my-collection-layouts.html. I’m choosing Wanted Poster
+> as the design direction. Make it the default when the prototype opens,
+> and keep the layout switcher so I can still compare the three options.
+>
+> Fix Manual Search to work like Scan Card. Clicking a search result
+> should select the exact printing and show a confirmation step. Only
+> clicking Confirm should add the card or increase its quantity if I
+> already have it. Canceling should leave My Collection unchanged.
+>
+> On the Wanted Poster layout, add two working controls above the grid:
+>
+> - Search my collection: filter saved cards by name or card number.
+>   Keep this separate from Manual Search, which finds new cards to add.
+> - Sort by: Newest added (default), Oldest added, Price: high to low,
+>   Price: low to high, Name: A–Z, and Name: Z–A. In either price sort,
+>   put cards without a price estimate at the end.
+>
+> Make the controls work together with the prototype’s sample cards.
+> Keep the styling simple for now so I can see how the controls fit.
+> Record Wanted Poster as the chosen direction, save the prototype,
+> and stop so I can verify the changes before we move on.
+
+**Claude** (between tool calls):
+
+Syntax-checking the prototype's script before I hand it over.
+
+**Claude:**
+
+I couldn't syntax-check the script because Node isn't installed here. I re-read my edits instead, and they look consistent.
+
+I updated `prototypes/my-collection-layouts.html` but haven't run it in a browser. Please open it and check the items below.
+
+**Open it:**
+```powershell
+start prototypes\my-collection-layouts.html
+```
+
+**What changed**
+- **Default view:** Wanted Poster now loads first. The switcher still has all three layouts, and Wanted Poster is marked "★ chosen".
+- **Manual Search:** clicking a result now opens a confirmation step instead of adding the card.
+  - The step shows the exact printing and whether you already own it ("raises it to N").
+  - **Confirm & add** adds the card or increases its quantity.
+  - **Cancel** closes the dialog and leaves the collection unchanged. **Back to results** returns to the list.
+- **Search my collection:** this sits above the Wanted Poster grid and filters saved cards by name or card number. It's separate from Manual Search. It shows a "Showing X of Y saved" count and an empty-state message when nothing matches.
+- **Sort by:** Newest added (the default), Oldest added, Price high to low, Price low to high, Name A–Z, and Name Z–A. Both price sorts put cards without an estimate last. Search and sort work together.
+- **Sample data:** each card now has a sample price, and Cook Bartolo has none, so it shows "No price estimate". Cards you add in the prototype also have no price.
+
+**Please try these**
+1. Sort by Price: high to low, then low to high. Cook Bartolo should stay last both times.
+2. Type `mira` or `FX01` in Search my collection, then change the sort.
+3. Manual Search for "mira", pick the Regular printing and Cancel. Nothing should change. Then repeat and Confirm. Mira should go from 2 to 3.
+4. Manual Search for "mira", pick the Parallel printing and Confirm. A new tile should appear first under Newest added.
+
+**Decision recorded:** I saved Wanted Poster as the chosen direction, with what it informed, in a new `prototypes/README.md`. There's no PRD yet, so that file notes the decision should be carried into it when it's written.
+
+I'm stopping here so you can verify. I haven't staged or committed anything.
+
+**3. User:**
+
+> The browser checks passed. Wanted Poster is my chosen layout, and the only
+> change I want now is to make the poster tiles look more like physical
+> wanted posters.
+>
+> Give the paper slightly uneven, worn edges and add subtle parchment
+> texture or a faint crease. Keep the effect restrained so the card name,
+> printing, quantity, and price are easy to read. Keep the tiles aligned
+> in the grid even though the paper edges are irregular.
+>
+> Only update the Wanted Poster tile styling in
+> prototypes/my-collection-layouts.html. Save it and stop so I can take
+> one final look in the browser.
+
+**Claude:**
+
+I restyled only the Wanted Poster tile in `prototypes/my-collection-layouts.html`. I haven't looked at it in a browser, and I couldn't run a script check because Node isn't installed here.
+
+- **Worn edges:** each tile has slightly uneven rounded corners with a thinner, softer brown border. Three corner variations repeat across the grid, so neighbouring tiles don't look identical.
+- **Parchment:** there's a lighter patch near the top left, a faint stain toward the bottom right, and a soft darkening around the edges. A very light paper-grain noise sits on top.
+- **Crease:** one faint vertical fold line runs down each tile. Every other tile has its paper grain shifted so they don't look stamped.
+- **Alignment and legibility:** the tile boxes keep the same size and padding, so the grid stays aligned. The texture sits under the text and ignores clicks, and I kept it faint so the name, printing, quantity and price stay readable.
+
+I didn't change anything else, including the controls, search, sort, the other two layouts and the README.
+
+Open it with `start prototypes\my-collection-layouts.html`. If the texture is too strong or too faint, tell me which and I'll adjust it. I'm stopping here, and nothing is staged or committed.
+
+**4. User:**
+
+> Refine the Wanted Poster tiles in prototypes/my-collection-layouts.html.
+> Open this local image and use it as a reference for the paper edges and wear:
+>
+> "C:\Users\Noah Ellis\Pictures\One Piece Card Test\Poster Template.webp"
+>
+> Give the paper visibly irregular silhouettes with gently wavy edges,
+> a few small tears or missing chips, and an occasional curled corner
+> with a soft shadow. Use the reference for the paper treatment only.
+>
+> Give each of the six sample posters a different wear pattern. Vary the
+> crease position and direction, move the stains around, and put tears on
+> different edges. Some posters can have a diagonal fold, some a faint
+> horizontal fold, and some almost no crease. Keep each poster’s wear
+> pattern consistent when I search or sort.
+>
+> Keep the grid aligned, the text and artwork placeholder easy to read,
+> and the existing controls working. Save the prototype and stop so I
+> can review it in the browser.
+
+**Claude** (between tool calls):
+
+Replacing the old poster CSS block (lines 48–72) with the new silhouette/paper/curl styling.
+
+**Claude** (between tool calls):
+
+Checking the render with headless Edge, since there's no Node here.
+
+**Claude:**
+
+I've updated the Wanted Poster tiles in `prototypes/my-collection-layouts.html`. I opened it in headless Edge and took a screenshot, which loaded and rendered with the controls in place. I haven't clicked through search and sort myself.
+
+Open it with `start prototypes\my-collection-layouts.html`.
+
+I used your reference image for the paper only. I took the cream paper, the dark worn rim, the warm orange corner staining and the rough ripped silhouette. I did not copy its heading, hat or figure.
+
+**Shared treatment**
+- Each tile has a gently wavy outline, and a darker brown rim follows the ragged silhouette.
+- Small chips and narrow tears are cut into the edges.
+- Some corners curl over with a soft shadow.
+- The shadow now follows the torn outline instead of a rectangle.
+
+**Wear per poster** (the default "Newest added" sort shows them in reverse order):
+
+| Card | Crease | Tears and chips | Curl |
+|---|---|---|---|
+| Captain Redbeard, Regular | diagonal | top chip, left tear | none |
+| Captain Redbeard, Alternate Art | faint horizontal | right chip, bottom tear | bottom right |
+| Navigator Mira | none | bottom chip, left and top tears | none |
+| Cook Bartolo | steeper diagonal | top tear, right chip, bottom tear | top right |
+| Sea King Gorrun | almost invisible vertical | left chip, bottom and right tears | bottom left |
+| Shipwright Tamsin | faint horizontal, lower down | top chip, right and left tears | top left |
+
+Stain positions also differ on each poster.
+
+**Stable wear:** each pattern is keyed to the card, so search and sort don't change it. A card you add through Scan Card or Manual Search gets its own generated pattern, which also stays the same.
+
+**Readability and layout:** the grid is aligned and the controls are unchanged. The text and the artwork placeholder sit clear of the chips and curls, and the curls stay small.
+
+If any wear is too heavy, tell me which poster and how, and I'll tone it down. I haven't staged or committed anything, and I'm stopping here for your review.
+
+**5. User:**
+
+> Refine the Wanted Poster tiles in prototypes/my-collection-layouts.html.
+> The current dark outline is too thick, the tears are too pronounced,
+> and the square corner folds draw too much attention.
+>
+> Make the brown edge line thinner and softer so it looks like the edge
+> of worn paper. Replace the large notches with smaller, shallower nicks
+> and fine tears. Make them slightly more frequent, but space them
+> unevenly and leave stretches of edge smooth. Vary their placement by
+> card so the posters don’t look cut from the same template.
+>
+> Remove the square corner folds. Leave most corners flat. On a couple
+> of posters, give just the tip of a corner a slight upward curl with a
+> soft shadow.
+>
+> Keep the existing grid, text, and controls. Save the prototype and stop
+> so I can review the updated edge treatment in the browser.
+
+**Claude** (between tool calls):
+
+Checking the screenshot of the updated edges.
+
+**Claude:**
+
+I've refined the edge treatment on the Wanted Poster tiles in `prototypes/my-collection-layouts.html`. I checked a headless-Edge screenshot, but I haven't clicked through search and sort again.
+
+Open it with `start prototypes\my-collection-layouts.html`.
+
+- **Edge line:** the brown line is now about 1px, down from about 4px. I also made it a lighter, softer tan-brown, so it reads as the worn edge of the paper.
+- **Nicks and tears:** the big notches are gone. Each poster now has about 8–12 shallow nicks and fine tears. Where they fall comes from that card's own random seed, so edge weighting and spacing differ per card. Some stretches of edge are left smooth, and the overall wave is gentler.
+- **Corner folds:** the large square folds are gone and most corners are flat. Only two posters have a curl, and it's just a tiny tip with a faint shadow:
+  - Captain Redbeard Alternate Art, bottom right.
+  - Sea King Gorrun, bottom left.
+- **Unchanged:** the grid, text, artwork placeholder, stains and creases, and the controls are as before. Wear patterns still stay fixed when you search or sort.
+
+If the curl tips are still too noticeable, or you'd like more or fewer nicks, tell me and I'll adjust. I haven't staged or committed anything, and I'm stopping here for your review.
+
+**6. User:**
+
+> Refine the Wanted Poster tiles in prototypes/my-collection-layouts.html.
+> Keep the thin, soft border from the current version.
+>
+> Make the fine nicks and tears more frequent across the top, bottom,
+> and sides. Keep them narrow and shallow, with small clusters and some
+> smooth stretches between them. Vary the placement on each poster.
+>
+> Flatten the two remaining corner curls further. Leave just a hint of
+> lift at the tip with a faint shadow.
+>
+> Add slightly more mottling to the parchment. Give some posters warmer
+> amber patches and others paler cream areas, with soft, irregular edges.
+> Vary the size and placement of those patches by card. Keep the color
+> subtle behind the text so the card details stay easy to read.
+>
+> Keep each poster’s pattern stable when I search or sort. Save the
+> prototype and stop for browser review.
+
+**Claude** (between tool calls):
+
+Now the mottling layers (CSS and markup).
+
+**Claude:**
+
+I've updated `prototypes/my-collection-layouts.html`. A headless-Edge screenshot shows it loads with the controls in place, but I haven't clicked through search and sort again.
+
+Open it with `start prototypes\my-collection-layouts.html`.
+
+- **Border:** unchanged, so it's still thin and soft.
+- **Nicks and tears:** there are now about 18–25 per poster, up from 8–12, and every edge gets some. They stay narrow and shallow. They bunch into small clusters with smooth stretches between, and each poster's seed puts them in different places.
+- **Corner curls:** the two remaining curls (Captain Redbeard Alternate Art, bottom right, and Sea King Gorrun, bottom left) are smaller and flatter. Each is now a hint of lift with a faint shadow.
+- **Mottling:** I added soft, irregular amber and pale-cream patches. Each poster leans differently between amber and cream, and the patch size and position vary by card. The strength is capped so the text and artwork placeholder stay easy to read.
+- **Stable patterns:** the nicks, curls and mottling all come from each card's own seed, so search and sort don't change them. A card you add gets a stable generated pattern.
+
+If the mottling is too strong or too faint, tell me and I'll adjust it. I haven't staged or committed anything, and I'm stopping here for your review.
+
+**7. User:**
+
+> Approved. Keep this Wanted Poster design for My Collection and record the final decision in prototypes/README.md. Note that I approved the visual design and that search and sort worked before the final styling pass. Update PROMPTS.md and HANDOFF.md, then stop without staging or committing.
+
+**Claude:** Wrote this entry, updated `prototypes/README.md` and rewrote `HANDOFF.md`. The reply that reports this was written after this entry was saved, so it isn't included here.
+
+### Summary
+- **Outcome:**
+  - Built `prototypes/my-collection-layouts.html`, a standalone prototype with a switcher for three layouts: Straw Hat Clean (table), Wanted Poster (tile grid) and Ship's Log (list with a detail pane). It uses six fictional sample cards, simulated Scan Card and Manual Search actions, and no card artwork.
+  - **The user chose Wanted Poster**, and it is now the default view. The other two layouts stay behind the switcher and were not refined.
+  - Added two controls above the Wanted Poster grid:
+    - **Search my collection:** filters by name or card number.
+    - **Sort by:** Newest added (default), Oldest added, Price high to low, Price low to high, Name A–Z and Name Z–A. Cards with no estimate sort last in both price sorts.
+  - **Manual Search** now works like Scan Card: selecting a result opens a confirmation step, and only Confirm adds the card or raises its quantity. Cancel leaves the collection unchanged.
+  - **Poster look**, over four styling rounds: irregular wavy silhouettes, a thin soft brown edge, small nicks and fine tears, two posters with a barely lifted corner tip, faint creases that differ per poster, and amber and cream mottling. Each poster's wear comes from its own seed, so it stays the same on search and sort, and new cards get a stable generated pattern.
+  - **The user approved the visual design.** The final decision is in `prototypes/README.md`. `HANDOFF.md` now points to `/to-prd` as the next step.
+  - No app code, PRD or plan was written. Nothing was staged or committed.
+- **Deviations:**
+  - The user chose Wanted Poster outright after the first look, instead of the earlier lean toward Straw Hat Clean with Wanted Poster touches (Q15 in the 2026-12-01 /grill-me entry).
+  - After the first request, the user's later requests narrowed the work to the Wanted Poster tiles and controls only.
+  - The prototype is narrower than the handoff's checklist. It uses invented cards and prices instead of the confirmed catalog rows, and it has no graded entries, partial collection total or Trade Detail.
+  - The user asked for the final record to say that search and sort worked before the final styling pass, which is accurate: they were not re-run afterwards.
+- **Sideways:**
+  - **Manual Search first added a card on one click.** It skipped the confirmation that Scan Card has. The user caught it and asked for the fix in prompt 2.
+  - **No script runner was available.** `python` wasn't on the PATH, and Node isn't installed. A Python script edit failed on the first try, so the edits were redone with the editor tools. The JavaScript was never syntax-checked directly. From prompt 4 on, headless Edge screenshots were used to confirm that the page rendered.
+  - The first Wanted Poster styling used square corner folds and deeper notches, and the user found them too heavy in prompt 5. The edge line, notches and curls were then made smaller, and nick frequency was raised in prompt 6.
+  - **Search and sort were not re-tested after the styling passes.** The user's browser checks passed before the final styling, and only screenshots confirmed the later changes still render. This is recorded in `prototypes/README.md` and `HANDOFF.md`.
+  - The reference image was read by Claude only for the paper treatment. It isn't stored in the repo.
+
 ## 2026-12-03 — Live provider checks: TCG API catalog, Grok photo reads, card-code cleanup, English-only scope
 
 ### Transcript
