@@ -1,0 +1,493 @@
+# Plan: One Piece Card Collection Tracker
+
+> Source PRD: [prd/one-piece-card-tracker.md](../prd/one-piece-card-tracker.md), revised 2026-12-03 (91 user stories)
+
+- **Status:** The 12-phase plan was approved by the user on 2026-12-03. No phase has started. **Next: Phase 1.**
+- **Final revision before the planning commit (2026-12-03):**
+  - **Phase 5:** TCG API Free's `market_price` is saved only as an Ungraded estimate.
+  - **Phase 7:** a listing now closes when its owner removes the last copy.
+  - **Phase 8:** that rule extends to pending offers.
+  - **Phase 10:** dropped a browser step that reservations make impossible.
+  - The phase order and Phase 1 scope are unchanged.
+- **Workflow (CLAUDE.md):**
+  - Work one phase at a time with `/implement`, using `/tdd` where it fits.
+  - At the end of each phase, run the checks below, verify the phase in the browser, record the results in the verification notes, and update this plan.
+  - Each completed phase gets one commit, pushed before the next phase starts, and only after the user's go-ahead.
+- **Checks run at the end of every phase**, from the repo root:
+
+  ```
+  uv run python manage.py check
+  uv run python manage.py makemigrations --check --dry-run
+  uv run python manage.py test
+  uv run ruff check .
+  uv run ruff format --check .
+  ```
+
+- **Demo mode** is how every workflow is checked in the browser, so no phase needs API keys. Real provider clients are built alongside the demo ones, and automated tests mock their external calls. Live provider checks are optional, done by hand and recorded in `docs/research/live-provider-checks.md`, kept separate from the automated tests.
+
+## Architectural decisions
+
+Durable decisions that apply across all phases:
+
+- **Owning apps:**
+  - `accounts`: sign-up, plus Django's built-in sign-in and sign-out.
+  - `catalog`: `CardVariant`, `PriceEstimate`, and the vision, catalog and pricing provider interfaces, each with a demo and a real implementation.
+  - `collection`: `CollectionEntry`, plus the add (search and scan), confirm, remove and card detail flows.
+  - `trading`: `Listing`, `Offer`, `Trade`, `TradeMessage`.
+- **Models and relationships:**
+  - **`CardVariant`** is the local copy of one exact printing. It holds the provider ID and `tcgplayer_id`; the full name with its suffix; the card number, set, rarity, finish and image URL; a demo flag; and the provider's timestamps. Provider-sourced fields stay separable.
+  - **`CollectionEntry`** has an FK to its owner (a user) and an FK to its `CardVariant`, plus a grade, a quantity and the date it was added.
+    - **The grade** is the grading company plus the grade value. The companies are Ungraded, PSA, BGS, CGC and Other. Ungraded is an explicit value with no grade. The other companies take a grade from 1 to 10 in half-point steps.
+    - **Database rules:** one entry per owner, variant and grade, including Ungraded, and quantity can't go below 0.
+  - **`PriceEstimate`** has one row per variant and grade. It holds the price; its source; its as-of date; the last successful check; the last attempt, which drives the cooldown; and a demo flag.
+  - **`Listing`, `Offer` and `Trade`** each keep their own FK to the `CardVariant`, the grade, and an FK to the user, so history survives when an entry is deleted. Each also keeps a nullable link to the entry.
+    - A `Trade` belongs to one accepted `Offer` on one `Listing`. It records each participant's sent and received timestamps, its status, and who cancelled and why.
+    - A `TradeMessage` belongs to a `Trade` and has an author and text of up to 1,000 characters.
+  - **Statuses:**
+    - `Listing`: open, in trade, closed, completed
+    - `Offer`: pending, accepted, declined, withdrawn, closed
+    - `Trade`: accepted, completed, cancelled
+  - **Reservations are calculated, never stored.** An entry's free copies are its quantity minus its accepted trades that aren't completed or cancelled.
+- **URLs** use integer pks and app namespaces:
+  - `/accounts/signup/`, `/accounts/login/`, `/accounts/logout/`
+  - `/collection/`, `/collection/<pk>/`
+  - `/collection/add/search/`, `/collection/add/scan/`, `/collection/add/confirm/`
+  - `/listings/`, `/listings/<pk>/`
+  - `/trades/<pk>/`
+  - Every state change is a POST with CSRF protection.
+- **Auth and authorization:**
+  - Every page except sign-up and sign-in requires sign-in.
+  - **Role checks:**
+    - owner, for entries, listing actions, accepting and declining
+    - offer maker, to withdraw
+    - participant, for anything on a trade
+  - Other collectors see only usernames.
+- **Concurrency:**
+  - SQLite runs with `"transaction_mode": "IMMEDIATE"` and a 20-second `timeout`.
+  - The free-copy check and the change it allows happen in one atomic block.
+  - Every status change is a conditional update from the expected status. If no row changed, the request stops with a message.
+- **Providers:**
+  - `.env` selects the provider for each role, and `.env.example` sets demo as the default.
+  - A real provider whose key is missing shows a setup message.
+  - Grok is the only real vision provider in v1. TCG API Free provides the catalog and ungraded prices.
+- **Demo catalog:** fictional cards with self-made mock images and no real artwork. It includes a regular and parallel pair that shares the fictional card number **OP99-001**: "Captain Redbeard" and "Captain Redbeard (Parallel)". The number follows the real code format so that scan code extraction is exercised. **The user confirmed OP99-001 on 2026-12-03.** Demo data stays separate from the live catalog:
+  - demo variants carry the demo flag
+  - demo providers serve only demo data
+  - live provider results never come from or mix with the demo catalog
+
+  The real OP07-109 results stay in the live provider notes only.
+- **Images:** tiles, candidates and card detail show a placeholder wherever a live catalog image can't be displayed. Images are never stored locally.
+
+---
+
+## Phase 1: Project skeleton, accounts and the signed-in shell
+
+**User stories:** 1, 2, 5. Story 3 starts here and is finished in Phase 2.
+
+**Depends on:** nothing.
+
+### What to build
+
+A Django project set up with uv and Ruff, with SQLite configured for `IMMEDIATE` transactions. The `accounts` app has an open sign-up page and Django's built-in sign-in and sign-out. A base layout uses the Wanted Poster palette: no official logos, statuses written in words, and text that passes contrast checks. `/collection/` shows an empty My Collection page that requires sign-in. The README gets setup commands, and `.env.example` gets placeholders.
+
+### Automated checks
+
+- [ ] Sign-up creates a user and rejects invalid input, such as a duplicate username or mismatched passwords.
+- [ ] Anonymous requests to `/collection/` redirect to sign-in.
+- [ ] Sign-in and sign-out work, and a signed-in user reaches `/collection/`.
+
+### Browser verification
+
+- [ ] Sign up a new user, sign out, and sign back in.
+- [ ] Open `/collection/` while signed out, and check that it redirects to sign-in.
+- [ ] Check that the empty My Collection page uses the base palette and is readable.
+
+---
+
+## Phase 2: Manual search → confirm → saved entry (demo catalog)
+
+**User stories:** 3, 12 (how candidates are displayed), 19–24, 33, 53, 86, 91.
+
+**Depends on:** Phase 1.
+
+### What to build
+
+The catalog provider interface, with a demo catalog of fictional cards and self-made mock images, and the real TCG API client. Manual search by name or number shows candidates with the full name and suffix, set, rarity, finish, and the image or a placeholder. Selecting a candidate opens the confirm step. It shows the grade picker (Ungraded, or PSA, BGS, CGC or Other with a grade from 1 to 10 in half steps) and whether you already own that printing and grade, with the quantity it will become.
+
+Confirm saves the `CardVariant` locally and creates the entry or raises its quantity. Cancel and Back change nothing. A card with no price can still be saved. My Collection lists the signed-in user's entries in a simple form, without poster styling yet. Selecting a real provider without its key shows a setup message.
+
+**Open decision applied:** the grading companies and half grades use the approved default list (PSA, BGS, CGC, Other, grades 1–10 in half steps), kept in one place so it is easy to change. Revisit only if the list needs to change.
+
+### Automated checks
+
+- [ ] There is only one entry per owner, variant and grade, including Ungraded. A database constraint enforces this.
+- [ ] Adding an existing printing and grade raises its quantity. A different grade creates a new entry.
+- [ ] Only Confirm writes to the database. Cancel and Back write nothing.
+- [ ] Grade validation: Ungraded has no grade, every other company requires a grade from 1 to 10 in half steps, and other values are rejected.
+- [ ] Owner scoping: one user can't see or confirm into another user's entries.
+- [ ] Saving works with no price.
+- [ ] Selecting a real provider without its key shows the setup message.
+- [ ] The TCG API catalog client maps a mocked response, including the name suffixes and null prices. No real HTTP call is made.
+
+### Browser verification
+
+- [ ] In demo mode, search for **OP99-001**. Check that both "Captain Redbeard" and "Captain Redbeard (Parallel)" appear, each with its set, rarity and finish, and the mock image or a placeholder.
+- [ ] Select the regular printing, then Cancel. Check that My Collection hasn't changed.
+- [ ] Confirm it as Ungraded. Add it again and check that its quantity goes to 2.
+- [ ] Add the same printing as PSA 10. Check that it appears as a separate entry.
+- [ ] Add the parallel. Check that it appears as its own entry.
+- [ ] Search by name as well as by number.
+- [ ] Sign in as a second user and check that the first user's entries aren't visible.
+- [ ] Set a real catalog provider with no key and check the setup message.
+- [ ] **Optional live check**, recorded in the live provider notes: one TCG API search through the real client.
+
+---
+
+## Phase 3: Scan Card (demo vision, then Grok)
+
+**User stories:** 6–11, 13–18, 87, 88, and 89 for demo scan results.
+
+**Depends on:** Phase 2, because the scan reuses its candidate list and confirm step.
+
+### What to build
+
+The vision provider interface, with a demo provider that recognizes the bundled mock sample images and the real Grok `grok-4.3` client. The client makes stateless calls (`store: false`) and asks for structured output.
+
+**On the Scan Card page:**
+
+- Uploads must be a supported image type, checked by actual content, up to 5 MB. Photos are processed in memory and then discarded.
+- The page shows a progress state while the scan runs, and offers the samples to scan.
+- Card codes are pulled from the reading:
+  - one code is searched
+  - more than one asks the collector which to search
+  - none, or an unreadable card, sends the collector to manual search
+- Scan hints never filter candidates.
+- Non-English readings show the English-only message and offer manual search.
+- An image outside the demo set suggests the samples or manual search.
+- Demo scan results are labelled.
+
+### Automated checks
+
+- [ ] Code extraction from the reading:
+  - [ ] "OP05-119 R2" gives OP05-119.
+  - [ ] Two codes leads to the choice step.
+  - [ ] No code leads to manual search.
+- [ ] Rarity, colour and parallel hints never remove a candidate.
+- [ ] Upload validation:
+  - [ ] A file that isn't an image is rejected.
+  - [ ] A file over 5 MB is rejected.
+  - [ ] A file with the wrong extension is identified by its content.
+- [ ] Nothing from the photo is written to disk, the database or the logs.
+- [ ] A non-English reading shows the English-only message.
+- [ ] An unknown image in demo mode shows the "try a sample or use manual search" message.
+- [ ] Demo scan results carry the demo label.
+- [ ] The Grok client maps a mocked structured response. No real HTTP call is made.
+
+### Browser verification
+
+- [ ] Scan the regular OP99-001 sample. Check that both printings appear, then confirm the regular one.
+- [ ] Scan the multi-code sample and choose a code. Scan the no-code sample and check that it goes to manual search. Scan the non-English sample and check the English-only message.
+- [ ] Upload an image that isn't in the demo set, then a file that isn't an image, then one over 5 MB. Check each message.
+- [ ] Check that the progress state shows while a scan runs.
+- [ ] **Revisit before the optional live Grok check:** xAI's retention and training terms (PRD open decision 3). Record any live scan in the live provider notes.
+
+---
+
+## Phase 4: Remove copies and the grading swap
+
+**User stories:** 25–28.
+
+**Depends on:** Phase 2.
+
+### What to build
+
+The shared free-copy helper. With no trades yet, free copies equal the quantity. The owner can remove copies from an entry. A removal above the free copies is refused, and an entry is deleted when its quantity reaches 0. Grading a card uses the existing flows: remove one ungraded copy, then add one graded copy.
+
+### Automated checks
+
+- [ ] Free copies equal the quantity when there are no trades.
+- [ ] A removal above the free copies is refused, and nothing changes.
+- [ ] An entry is deleted when its quantity reaches 0.
+- [ ] Only the owner can remove copies.
+
+### Browser verification
+
+- [ ] Remove one of two copies, then the last one. Check that the entry disappears.
+- [ ] Try to remove more copies than you own. Check that it's refused with a clear message.
+- [ ] Grade a card: remove one ungraded copy, add it as PSA 10, and check that both entries are correct.
+
+---
+
+## Phase 5: Prices and card detail
+
+**User stories:** 31, 32, 40, 47–53, and 89 for demo prices.
+
+**Depends on:** Phase 2.
+
+### What to build
+
+The pricing provider interface, with a demo pricing provider and TCG API pricing. TCG API pricing reuses the search row's `market_price` and `market_price_as_of`, and never uses `low_price`. **TCG API Free's `market_price` is saved only as the variant's Ungraded `PriceEstimate`**, even when the collector is adding a graded copy, because the Free plan has no graded prices. A graded entry uses only an estimate for its exact grade. Without one, it shows "No graded estimate available" and never borrows the Ungraded price.
+
+The card detail page at `/collection/<pk>/` shows the full printing, the grade, and the price with its source and date ("Pricing data via TCG API, as of …"). If there is no price, it shows "No price estimate available". A graded entry with no estimate for its grade shows "No graded estimate available". On view, the page refreshes a price that is missing or more than 24 hours old. When a refresh fails, the page keeps showing the last price with its original date, and that variant and grade waits 15 minutes before trying again. Demo prices are labelled permanently. Saved data stays browsable when a provider fails.
+
+### Automated checks
+
+- [ ] Only `market_price` is used. A null `market_price` shows "No price estimate available" and never falls back to `low_price`.
+- [ ] Confirming a graded copy saves TCG API Free's `market_price` only as the variant's Ungraded estimate. No graded `PriceEstimate` is created from it.
+- [ ] A graded entry with no exact-grade estimate shows "No graded estimate available" and never shows the Ungraded price, even when the variant has one.
+- [ ] A refresh happens when the price is missing or more than 24 hours old, and not otherwise.
+- [ ] A failed refresh keeps the old price and its date and records the attempt. No new call is made within 15 minutes, and a retry is allowed after that.
+- [ ] HTTP 429 and other provider errors still render the page.
+- [ ] Demo prices stay labelled as demo.
+- [ ] Every provider call is mocked.
+
+### Browser verification
+
+- [ ] Open card detail for a priced demo card and check the price, source and date.
+- [ ] Open an unpriced card and check for "No price estimate available".
+- [ ] Add a priced demo printing as PSA 10. Check that the PSA 10 entry shows "No graded estimate available", while an Ungraded entry of the same printing shows the price.
+- [ ] Switch the pricing provider to a failing stub. Check that card detail and My Collection still load with the last known prices and their dates.
+- [ ] **Revisit before relying on live TCG API data:** the non-commercial confirmation and TCG API's cancellation and retention questions (PRD open decision 3).
+
+---
+
+## Phase 6: Wanted Poster My Collection and the partial total
+
+**User stories:** 29, 30, 34–39, 41, 42, 44–46.
+
+**Depends on:** Phases 4 and 5.
+
+### What to build
+
+My Collection becomes the approved Wanted Poster grid. Each tile shows the name and suffix, number, set, printing, grade, quantity, reserved and available badges, the price or "No price estimate available", and the artwork placeholder. Each tile's wear is seeded from its entry, so it stays the same across search and sort, and it stays subtle behind the text in an aligned grid.
+
+**Controls above the grid:**
+
+- **Search my collection:** filters by name or number.
+- **Sort by:** Newest added (default), Oldest added, Price high to low, Price low to high, Name A–Z, Name Z–A. Entries without estimates sort last in both price sorts.
+- Search and sort work together.
+
+**The partial total:**
+
+- It reads "Estimated collection value: $X based on N of M copies", with the price date range.
+- It shows "No estimate available" when no copy has a usable price.
+- Demo prices never count toward a real total, and a demo total is labelled.
+
+### Automated checks
+
+- [ ] The total multiplies each copy by its exact grade's estimate, leaves out copies with no estimate, and counts the copies it covers correctly.
+- [ ] The total shows the correct date range, and shows "No estimate available" when no copy has a usable price.
+- [ ] Demo prices are never mixed into a real total, and a demo total carries its label.
+- [ ] Each sort option returns the right order, with unpriced entries last in both price sorts.
+- [ ] Search filters by name and by number, and works together with sort.
+- [ ] A tile's wear seed stays the same across requests, searches and sorts.
+
+### Browser verification
+
+- [ ] **UI recheck carried over from the prototype:** price high to low and low to high, with unpriced entries last in both. Search by name and by number, then change the sort.
+- [ ] Check that each poster's wear doesn't change when you search or sort.
+- [ ] Check that names, printings, grades, quantities and prices are readable, and the grid stays aligned with real data and graded entries.
+- [ ] Check the total's wording, coverage count and date range. Check "No estimate available" with an unpriced collection, and the demo total label.
+
+---
+
+## Phase 7: Listings
+
+**User stories:** 54–59, and 69 for open listings (closing when the owner removes the last copy). Story 4 starts here and is finished in Phase 8.
+
+**Depends on:** Phase 6.
+
+### What to build
+
+The `trading` app's `Listing` model. An owner can list any entry with a free copy, including their only copy. Each entry can have at most one open listing. `/listings/` lets any signed-in collector browse and search open listings by name or number, showing the printing, the grade and the owner's username. `/listings/<pk>/` shows only the listed card. The owner can close an open listing, and a closed listing stays closed. When the owner removes the last copy of a listed entry, its open listing closes as "card no longer available". Removing a copy while others remain leaves the listing open.
+
+### Automated checks
+
+- [ ] A listing needs a free copy, and an entry can't have a second open listing.
+- [ ] Only the owner can create or close a listing.
+- [ ] Closing a listing goes from open to closed, through a conditional update.
+- [ ] A closed listing never reopens by itself.
+- [ ] Removing the last copy of a listed entry closes its open listing as "card no longer available". Removing one of several copies leaves the listing open.
+- [ ] Browse and detail require sign-in, and show only the listed card and the owner's username.
+- [ ] Listing search works by name and by number.
+
+### Browser verification
+
+- [ ] As user A, list your only copy of a card. Try to list the same entry again and check that it's refused.
+- [ ] As user B, browse and search listings. Check that only the card, its grade and A's username are shown.
+- [ ] As A, close the listing. Check that it no longer appears in the listings, and that nothing can reopen it.
+- [ ] As A, list an entry with 2 copies and remove one. Check that the listing stays open. Remove the last copy, and check that the listing closes as "card no longer available" and disappears from the listings.
+
+---
+
+## Phase 8: Offers: make, withdraw, decline, and closing on last-copy removal
+
+**User stories:** 4, 60–64, 65 (decline), and 69 for pending offers (closing when the last copy is removed).
+
+**Depends on:** Phase 7.
+
+### What to build
+
+The `Offer` model. A collector can offer one of their own entries that has a free copy on someone else's listing, with one pending offer per collector per listing. Offering on your own listing is blocked. The offer maker can withdraw a pending offer. The listing owner sees only the offered card, its grade and the offer maker's username, and can decline. Closing a listing declines its pending offers with "the owner closed this listing". Phase 7's last-copy rule now also covers pending offers. When a collector removes their last copy of an entry, the pending offers that depend on it close as "card no longer available", and its open listing closes as before.
+
+### Automated checks
+
+- [ ] An offer needs a free copy.
+- [ ] Offering on your own listing is blocked.
+- [ ] A second pending offer on the same listing is blocked.
+- [ ] Withdraw is allowed only for the offer maker. Decline is allowed only for the listing owner.
+- [ ] Each status change uses a conditional update from pending.
+- [ ] Closing a listing declines its pending offers with the right note.
+- [ ] Removing the last copy closes the pending offers that depend on it as "card no longer available". Removing one of several copies leaves them pending.
+- [ ] The Phase 7 listing rule still holds when the same entry is both listed and offered: removing its last copy closes both the listing and the offers.
+- [ ] The owner's view of an offer shows only the offered card, its grade and the offer maker's username.
+
+### Browser verification
+
+- [ ] As B, make an offer on A's listing. Try a second offer on that listing, and an offer on one of B's own listings, and check that both are blocked.
+- [ ] As B, withdraw the offer and make a new one. As A, decline it.
+- [ ] As A, close a listing that has a pending offer. As B, check for the "owner closed this listing" note.
+- [ ] As B, list a card and also offer it on A's listing, then remove your last copy. Check that the offer shows "card no longer available" to both of you, and that B's own listing has closed too.
+
+---
+
+## Phase 9: Accept the offer → reservations
+
+**User stories:** 65 (accept), 66–68, plus 26 and 43 once reservations exist.
+
+**Depends on:** Phase 8.
+
+### What to build
+
+Acceptance creates a `Trade` in one `IMMEDIATE` transaction. It rechecks free copies for both entries, then accepts the offer through a conditional update, moves the listing to in trade, and declines competing offers with "the owner accepted another offer". Acceptance is refused with "this card is currently reserved in another trade" only when either entry has zero free copies. The free-copy helper now subtracts accepted trades that aren't completed or cancelled, so removals respect reservations. The tile badges show reserved and available counts, and the total still counts reserved copies.
+
+This phase also sets up the overlapping-request tests. They use a file-backed SQLite test database and separate connections, one per thread.
+
+### Automated checks
+
+- [ ] Acceptance is refused when the listed entry has zero free copies, and when the offered entry has zero free copies.
+- [ ] An entry with 2 copies and 1 reserved can still be accepted.
+- [ ] Accepting an offer that is already accepted or declined is refused through the conditional update.
+- [ ] Competing offers are declined with the right note.
+- [ ] An offer whose copy is reserved elsewhere stays pending, and can be accepted once that other trade is gone.
+- [ ] A removal that would use a reserved copy is refused.
+- [ ] The total still counts reserved copies.
+- [ ] **Overlapping acceptances:** two threads on separate database connections compete for the last free copy. Exactly one succeeds, the other is refused with the reserved message, and the data stays consistent.
+
+### Browser verification
+
+- [ ] As A, accept B's offer. Check that the tile shows the copy as reserved, and that a competing offer from C is declined with "the owner accepted another offer".
+- [ ] Try to remove the reserved copy and check that it's refused.
+- [ ] Set up an offered entry with no free copy and try to accept it. Check for the reserved message. Then repeat with an entry that has 2 copies and 1 reserved, and check that acceptance succeeds.
+- [ ] Check that the collection total still counts the reserved copy.
+
+---
+
+## Phase 10: Trade Detail: access, messages, Refresh and cancellation
+
+**User stories:** 70, 71 (cards, grades and status), 76–81.
+
+**Depends on:** Phase 9.
+
+### What to build
+
+`/trades/<pk>/` is visible only to the two participants. It shows both cards and grades and the trade status as a stamp-style badge written in words. It has a message form for text up to 1,000 characters and a Refresh trade button, with no auto-refresh and no unread badges.
+
+Either participant can cancel with a reason. Cancelling releases both reservations, posts the reason in the thread and makes the thread read-only. The listing reopens with no pending offers if the owner still has a free copy. Message contents never appear in logs. In this phase, cancellation is always allowed. Phase 11 adds the lock once a card is marked sent.
+
+### Automated checks
+
+- [ ] A third user gets a not-found or forbidden response for the trade page and for every trade action.
+- [ ] Messages accept 1,000 characters and reject anything longer, and must be text only.
+- [ ] Posting to a cancelled trade is refused.
+- [ ] Cancellation needs a reason, moves the trade from accepted to cancelled through a conditional update, and frees both copies.
+- [ ] The listing reopens with no pending offers only if the owner still has a free copy. Otherwise it stays closed.
+- [ ] Message text never appears in the captured log output.
+
+### Browser verification
+
+- [ ] As A and as B, open the trade and exchange messages, using Refresh trade to see the other person's messages. As C, try the trade URL and check that it's refused.
+- [ ] Cancel with a reason. Check that the reason appears in the thread, the thread is read-only, both reservations are released and both tiles show the copies as available again, and the original listing has reopened with no pending offers.
+
+---
+
+## Phase 11: Sent, received and the exactly-once swap
+
+**User stories:** 71 (timeline), 72–75, 82–85, and 69 (closing when the last copy is traded away).
+
+**Depends on:** Phase 10.
+
+### What to build
+
+**Sent and received:**
+
+- Each participant marks their own card sent or handed over, after a confirmation dialog that warns this permanently locks cancellation. A sent mark can't be undone.
+- Receipt can be confirmed only after the other card is marked sent. A participant can undo their own receipt until both have confirmed.
+- Cancellation is locked once any card is marked sent or received.
+- The timeline shows each step with its date.
+
+**The swap,** once both receipts are confirmed, runs in one transaction, exactly once:
+
+- For each collector, one outgoing copy is removed and one incoming copy is added. The incoming copy keeps its grade, and goes onto an existing matching entry or a new one.
+- Entries that reach 0 are removed.
+- The listing is completed.
+- Any listings and offers that depended on a last copy that's now gone are closed.
+
+Trade history keeps showing both cards and grades after their entries are gone.
+
+### Automated checks
+
+- [ ] Step order: receipt can't be confirmed before the other card is marked sent, a sent mark can't be undone, and a receipt can be undone only before both are confirmed.
+- [ ] Cancellation is refused once any card is marked sent or received.
+- [ ] The swap's counts are correct: one copy out and one in for each collector, the grade carries over, an existing entry's quantity rises or a new entry is created, and entries at 0 are deleted.
+- [ ] Retrying a completed swap changes nothing.
+- [ ] Listings and offers that depended on the last copy close with "card no longer available".
+- [ ] Trade, listing and offer pages still render the printing and grade after their entries are deleted.
+- [ ] **Overlapping final receipts:** both participants confirm receipt at once, on separate database connections. The swap runs exactly once, and each collection changes by exactly one copy each way.
+
+### Browser verification
+
+- [ ] As A, mark the card sent and check the warning dialog. Check that Cancel is no longer available to either participant.
+- [ ] As B, check that receipt can't be confirmed until A's card is marked sent. Then confirm receipt, undo it, and confirm again.
+- [ ] Complete the trade from both sides. Check that both collections changed by one copy each way, the grade carried over, and the timeline shows every date.
+- [ ] Trade away a last copy. Check that the trade still shows both cards, and that other offers for that card show "card no longer available".
+
+---
+
+## Phase 12: Demo data command, README and the full-app check
+
+**User stories:** 90, plus the README requirements in CLAUDE.md.
+
+**Depends on:** Phase 11.
+
+### What to build
+
+A management command that's safe to run more than once. It creates two demo collectors with sample collections from the fictional demo catalog, including the OP99-001 regular and parallel pair; one open listing; and a separate accepted trade with neither card marked sent.
+
+The README gets the setup steps, the exact commands, demo mode, the demo logins, links to the PRD, plan, research, prototype and verification notes, and the known limitations from the PRD. The PRD and this plan are updated with any scope changes.
+
+### Automated checks
+
+- [ ] Running the command twice creates no duplicates and no errors.
+- [ ] The command creates the expected users, entries, the open listing, and the accepted trade with nothing marked sent.
+- [ ] The full test suite and all five checks pass.
+
+### Browser verification
+
+- [ ] Run the command twice. Sign in as each demo user, and find the open listing and the accepted trade.
+- [ ] Do a full pass against the PRD and the assignment: every core workflow, the validation messages, and the access rules (anonymous, other user, participant).
+- [ ] **Revisit before the final review:** live image permissions (PRD open decision 2). Placeholders stay unless the user decides to show live images. Also re-check whether the provider retention questions (PRD open decision 3) affect the README's known limitations.
+- [ ] The user writes REFLECTION.md in their own words.
+
+---
+
+## When to revisit open decisions
+
+| PRD open decision | Default used | Revisit when |
+|---|---|---|
+| 1. Grading companies and half grades | PSA, BGS, CGC, Other, grades 1–10 in half steps, plus Ungraded (approved 2026-12-03) | Only if the list needs to change. It is kept in one place. |
+| 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | Before the final review (Phase 12), or earlier if the user wants live art |
+| 3. Provider retention: xAI | Grok client built and mocked. Demo mode in all checks. | Before any live Grok scan (Phase 3) |
+| 3. Provider retention: TCG API | TCG API client built and mocked. Demo mode in all checks. | Before relying on live TCG API data (Phases 2 and 5), and when writing the known limitations (Phase 12) |
+
+Unverified provider assumptions from the PRD, such as the 90% scan target, ID stability across days and single-variant refresh cost, don't block any phase. They are checked live and recorded in `docs/research/live-provider-checks.md`.

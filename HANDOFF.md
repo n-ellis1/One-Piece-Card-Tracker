@@ -1,69 +1,60 @@
-# Handoff: write the PRD (My Collection direction is approved)
+# Handoff: implement Phase 1 only (project skeleton, accounts, signed-in shell)
 
-**Next session goal:** run `/to-prd` to write the PRD, then `/prd-to-plan`. The user has now reviewed the My Collection prototype and approved the **Wanted Poster** design, so the review this file used to wait for is done.
+**Next session goal:** implement **Phase 1** of the approved plan, and nothing past it. Phase 1 covers the project skeleton, accounts and the signed-in shell. The PRD and the 12-phase plan are written and approved.
 
 ## Read first
 
-- [PROMPTS.md](PROMPTS.md):
-  - **2026-12-03 prototype entry (newest):** the My Collection prototype session, from the first request to the approval.
-  - **2026-12-03 live provider checks entry:** the live TCG API and Grok results and decisions.
-  - **2026-12-01 /grill-me entry:** **Q15** defines the three directions and the prototype rules. **Q16** sets the collection total: a partial total that shows its coverage. **Q7** makes each collection entry a variant plus its grade. **Q9** covers stored prices with their source and date.
-- [prototypes/README.md](prototypes/README.md): the final design decision, what was checked, and what is still open.
-- [prototypes/my-collection-layouts.html](prototypes/my-collection-layouts.html): the saved prototype. Open it with `start prototypes\my-collection-layouts.html`.
-- [docs/research/one-piece-api-options.md](docs/research/one-piece-api-options.md): the provider research. §8 holds the decisions, including the photo-to-candidate flow, the card-code cleanup and the English-only scope.
-- [docs/research/live-provider-checks.md](docs/research/live-provider-checks.md): LC-01 to LC-04a, with real catalog rows that can serve as sample data.
-- [CLAUDE.md](CLAUDE.md): project rules.
+- [plans/one-piece-card-tracker.md](plans/one-piece-card-tracker.md):
+  - **The architectural decisions header.** It sets the apps, models, URLs, the SQLite `IMMEDIATE` setting, provider selection and the demo catalog. Phase 1 only needs the parts it touches.
+  - **Phase 1:** stories 1, 2 and 5, with story 3 starting here. The section lists what to build, the automated checks and the browser verification.
+- [prd/one-piece-card-tracker.md](prd/one-piece-card-tracker.md): read it before changing behaviour (CLAUDE.md). Its change log records both drafts.
+- [CLAUDE.md](CLAUDE.md): the workflow, the five checks, and the commit and push rules.
+- [PROMPTS.md](PROMPTS.md): the newest entry (2026-12-03, `/to-prd` and `/prd-to-plan`) has the decisions made this session.
+- [prototypes/README.md](prototypes/README.md): the approved Wanted Poster look. Phase 1 only needs the base palette and readability rules. The tile grid comes in Phase 6.
 
 ## Current state
 
-- **Design decision: Wanted Poster for My Collection, approved by the user.** It is the default view. Straw Hat Clean and Ship's Log stay in the prototype's switcher for comparison only and were not refined.
-- **What the approved My Collection screen has:**
-  - Tile grid of posters with name, number, printing, quantity, price estimate, reserved and available badges, and an "(artwork later)" placeholder.
-  - **Search my collection:** filters saved cards by name or card number, separate from Manual Search.
-  - **Sort by:** Newest added (default), Oldest added, Price high to low, Price low to high, Name A–Z, Name Z–A. Both price sorts put cards with no estimate last. Search and sort work together.
-  - **Scan Card and Manual Search:** both end in a confirmation step. Only Confirm adds the card or raises its quantity. Cancel changes nothing.
-  - **Poster look:** thin, soft brown edge, wavy edges with small nicks and fine tears, amber and cream mottling, occasional faint creases, and a barely lifted corner tip on two posters. Each poster's wear comes from its own seed and does not change on search or sort.
-- **Verification status:** the user reported that the browser checks of search, sort and Manual Search passed, **before** the final styling passes. The styling passes were approved visually. Search and sort were not re-run after them. Only headless screenshots confirmed the page still renders. Re-check them when the real templates exist.
-- **Provider testing is done for now.**
-  - **Vision:** Grok `grok-4.3`.
-  - **Catalog and ungraded prices:** TCG API Free.
-  - **Graded prices:** unavailable. The app shows "No graded estimate available".
-- **Still unverified:**
-  - **The 90% accuracy target on clear photos.** Only 5 photos have run, against the planned 20–30.
-  - **Whether IDs stay the same across days.** LC-01 and LC-02 are the baselines for a later repeat.
-  - **Broader Japanese catalog coverage.** Out of scope, because the first version is English-only.
-- **Findings that affect the layout:**
-  - Regular and parallel printings often share rarity and finish. Only the name suffix, the set and the image tell them apart, so show the **name with its suffix and the set** for each entry.
-  - Some variants have no market price. Show a clear no-price message, and show "No graded estimate available" for graded entries.
-  - Show prices with their date, for example "as of 2026-12-03", along with "Pricing data via TCG API".
-- **Still to build:** no PRD, plan, Django project or `.env.example` exists yet.
-- **Uncommitted work** (nothing is staged, so ask the user before staging or committing):
-  - `HANDOFF.md`
-  - `PROMPTS.md`
-  - `docs/research/`, including `live-provider-checks.md`
-  - `prototypes/` (the prototype and its README)
-  - an earlier edit to `.claude/skills/handoff/SKILL.md`
+- **Approved this session:**
+  - the PRD, revised once after the user's review
+  - the 12-phase plan
+  - grading options of Ungraded, plus PSA, BGS, CGC and Other with grades 1–10 in half steps
+  - the fictional demo pair **OP99-001**, "Captain Redbeard" and "Captain Redbeard (Parallel)". Its data stays separate from the live catalog.
+- **Nothing is built yet.** There's no Django project, no `pyproject.toml` and no `.env.example`. Python isn't on the PATH, so run Python through `uv`.
+- **Final plan revision (2026-12-03),** made before the planning commit. It doesn't touch Phase 1, and the details are in the plan's status block and in `PROMPTS.md`:
+  - **Phase 5:** TCG API Free's `market_price` is saved only as an Ungraded estimate.
+  - **Phase 7:** a listing closes when its owner removes the last copy.
+  - **Phase 8:** that rule extends to pending offers.
+  - **Phase 10:** an impossible browser step was removed.
+- **The planning checkpoint:** the user is committing `prd/`, `plans/`, `HANDOFF.md` and `PROMPTS.md` as a planning checkpoint, then clearing the session.
+  - **Before starting, check with `git status` and `git log`** that the commit happened.
+  - If the files are still uncommitted, ask the user before going further. Don't stage, commit or push without the user's go-ahead.
 
-## Next session steps
+## Phase 1 scope guard
 
-1. **Run `/to-prd`** from the conversation, `PROMPTS.md` and the research. In the PRD, record the My Collection direction (Wanted Poster, with the controls above) and why.
-2. **Carry these into the PRD:**
-   - The prototype was narrower than Q15's checklist. It uses invented cards and prices, no card art, and no graded entries, partial collection total or Trade Detail. Decide whether those belong in the PRD as requirements or in a later prototype.
-   - The user chose Wanted Poster. Their earlier lean (Q15) was Straw Hat Clean with Wanted Poster touches. Note the change.
-   - Wanted Poster's parchment wear uses extra layers inside each tile. Keep the card name, printing, quantity and price readable in the real templates, and keep the grid aligned.
-3. **Then `/prd-to-plan`** for the phased implementation plan, and ask the user before staging or committing.
+**In scope:**
+- a uv-managed Django project, version 5.1 or newer so that SQLite's `transaction_mode` can be set
+- Ruff configured
+- SQLite with `"transaction_mode": "IMMEDIATE"` and a 20-second `timeout`
+- the `accounts` app: open sign-up, plus Django's sign-in and sign-out at `/accounts/signup/`, `/accounts/login/` and `/accounts/logout/`
+- a base layout in the Wanted Poster palette: no official logos, statuses written in words, and text that passes contrast checks
+- an empty, sign-in-only My Collection page at `/collection/`
+- README setup commands, and an `.env.example` with placeholders
 
-## Open items for the user
+**Out of scope until later phases:** the catalog, providers, entries, prices, scanning, listings and trades.
 
-- **Whether to prototype Trade Detail** before or after the PRD. Q15 planned it, but this session covered only My Collection.
-- **Whether TCGplayer's "SAMPLE"-watermarked images are acceptable** once card art is added, and whether to hotlink them (LC-02).
-- **Whether graded entries and the Q16 partial collection total need a prototype pass** before the plan.
-- **Carried over from earlier handoffs:**
-  - Whether to email TCG API the cancellation questions in research §4.5.
-  - Confirming the app is non-commercial, which the Free plan requires.
+**Finishing the phase:**
+1. Run the five CLAUDE.md checks.
+2. Ask the user to verify Phase 1 in the browser.
+3. Record the results in the verification notes. The plan doesn't pin their location yet, so agree on one with the user (for example `docs/verification/`).
+4. Update the plan.
+5. Ask the user before the single Phase 1 commit and push.
+
+## Open items
+
+- **Live provider checks:** xAI's retention and training terms, and TCG API's non-commercial and cancellation terms. Neither blocks Phase 1. The plan's "When to revisit open decisions" table gives the phase for each.
+- **Live image permissions:** placeholders stay until the final review.
 
 ## Suggested skills
 
-- `/to-prd`: the next step.
-- `/prd-to-plan`: after the PRD.
-- `/grill-me`: only if the user wants to settle the open questions above first.
+- **`/implement` for Phase 1 only,** with the PRD and plan. This is the next step after the planning commit and `/clear`.
+- `/tdd` where it fits, for example the sign-up validation and the sign-in redirects.

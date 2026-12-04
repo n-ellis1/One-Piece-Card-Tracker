@@ -28,6 +28,468 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-03 — /to-prd and /prd-to-plan: PRD written and revised, 12-phase plan approved
+
+### Transcript
+
+This session began with the user running `/clear`, then `/model`, which set the model to Opus 5.5. Both commands ran directly in Claude Code, and their output went to the user, not to Claude.
+
+- **User messages:** copied word for word. Messages 1 to 4 and 6 were pasted in, and message 5 was typed.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls and raw tool output.
+- **Headings:** the `##` headings in Claude's reply to message 3 are shown as bold lines so they don't break this log's structure. Their wording is unchanged.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation.
+
+**1. User:**
+
+> /to-prd
+>
+> Read HANDOFF.md and CLAUDE.md. Use the confirmed decisions in PROMPTS.md,
+> the API research and live checks in docs/research/, and the approved
+> My Collection design in prototypes/README.md to draft
+> prd/one-piece-card-tracker.md.
+>
+> Capture the collection, card scanning, manual search, and trade
+> workflows. Include exact-printing confirmation before saving, the
+> English-only catalog scope, and the agreed trade rules. Record Wanted
+> Poster as the approved My Collection design.
+>
+> Include agreed requirements that weren't shown in the prototype,
+> including graded entries, the partial collection total, and Trade
+> Detail. Mark unresolved decisions and unverified provider assumptions
+> as open.
+>
+> Save the PRD and stop for my review before running /prd-to-plan.
+> Leave everything unstaged.
+
+**Claude** (between tool calls, after a reminder to post a status update):
+
+Reading the /grill-me transcript for the detailed Q1–Q16 decisions next.
+
+**Claude** (between tool calls):
+
+Interview read. Now the research report's decisions (§8) and the live-check findings.
+
+**Claude** (between tool calls):
+
+I have everything I need from the interview, the research §8, LC-01–LC-04a and the prototype notes. Writing the PRD now.
+
+**Claude:**
+
+I've saved the PRD to `prd/one-piece-card-tracker.md`. It isn't staged, and I've stopped here so you can review it before `/prd-to-plan`.
+
+**What it covers:**
+- **88 user stories,** grouped as accounts, Scan Card, Manual Search, grades and quantities, My Collection, the collection total, prices, listings, offers, Trade Detail, and demo mode.
+- **Adding a card:** whether you scan or search, the app shows every printing with the card's full name and suffix, set, rarity, finish and image. Grok's guesses never hide a candidate. Nothing is saved until you click Confirm.
+- **English printings only,** and the scan pulls the card code out of what Grok read before searching. If it finds more than one code, you choose which to search. If it finds none, you go to manual search.
+- **Trade rules from Q1–Q4 and Q12:** spare copies are worked out from the trades, the database locks during each change, and each status change only goes through if the trade is still in the state it expects. Sent is permanent after a warning. You can undo your own receipt until both people confirm, and the swap runs exactly once.
+- **Wanted Poster is the approved My Collection design,** with its search, sort and poster look. The PRD notes that it replaces your earlier lean toward Straw Hat Clean.
+- **Agreed requirements the prototype didn't show:** graded entries, the partial total and Trade Detail are in their own section.
+
+**One thing I added that we never discussed:** cards are removed from a collection when their quantity hits zero, which could erase trade history. So I suggested that listings, offers and trades keep their own record of the card and grade. It's marked as a proposal for you to confirm (open decision 8).
+
+**Open items for your review** (listed together in Further Notes):
+- **Prototype passes:** whether Trade Detail, graded entries and the total get one before the plan.
+- **Card art:** whether to show TCGplayer's "SAMPLE"-watermarked images.
+- **Grading companies:** the exact list, and whether half grades count.
+- **Retry cooldown:** whether 15 minutes is right after a failed price refresh.
+- **Demo photos:** whether to use self-made mock cards.
+- **No-price message:** three different wordings are in use, so one needs picking.
+- **Non-English scans:** what the app says when Grok reads a card as Japanese.
+- **Backup vision provider:** when, or whether, to build Claude Haiku 5.5 as the backup.
+- **TCG API terms:** confirming the app is non-commercial, and whether to email them about what happens if you cancel.
+
+**Provider assumptions still unchecked:**
+- the 90% accuracy target (5 of 20–30 photos run so far)
+- whether catalog IDs stay the same across days
+- how to refresh one card's price cheaply
+- xAI's photo retention and training terms
+- whether TCGplayer images can be hotlinked
+- whether search and sort still work after the final styling passes
+
+Before you `/clear`, I'll add this session to `PROMPTS.md`.
+
+**2. User:**
+
+> Revise prd/one-piece-card-tracker.md before /prd-to-plan. Keep the agreed
+> scope, workflows, and Wanted Poster design. Make these targeted changes:
+>
+> 1. Approve the trade history proposal. Listings, offers, and trades
+>    retain the exact printing and grade even if the original collection
+>    entry reaches zero. Keep provider-sourced data separable so retention
+>    rules can still be honored. Acceptance reserves copies. The swap runs
+>    exactly once after both participants confirm receipt.
+>
+> 2. Clarify that database uniqueness applies to ungraded entries too:
+>    one entry per owner, exact printing, and grade, including Ungraded.
+>    Correct the offer availability wording so acceptance checks whether
+>    either entry has zero free copies. A reservation on another copy
+>    shouldn't block an entry that still has one available.
+>
+> 3. Replace "tests can't run two requests at the same moment" with a
+>    requirement to verify overlapping trade actions using separate
+>    database connections. Cover two acceptances competing for the last
+>    free copy and overlapping final receipt confirmations. Keep external
+>    provider calls mocked in automated tests.
+>
+> 4. Keep Trade Detail, graded entries, and the partial collection total
+>    in scope. We don't need another prototype pass before planning.
+>    Use self-made mock card images for demo mode and placeholders
+>    wherever live catalog images can't be displayed. Keep image
+>    permissions and provider retention questions open. Keep Grok as
+>    the only vision provider in v1.
+>
+> 5. Use 15 minutes as the initial failed-price-refresh cooldown. Keep
+>    the last known price and its date if a refresh fails. Use "No price
+>    estimate available" for an unpriced entry, "No graded estimate
+>    available" when no estimate exists for the exact grade, and "No
+>    estimate available" for a collection total with no usable prices.
+>    For non-English scans, explain the English-printing scope and offer
+>    manual search for an English printing.
+>
+> 6. Reconcile the test counts with LC-03 and LC-04/LC-04a. Distinguish
+>    successful scan runs from unique test images. Keep the 90% target
+>    unverified. Move the final search/sort recheck out of provider
+>    assumptions and into UI verification. Fix story 34 so it simply
+>    says entries without estimates sort last in both price sorts.
+>
+> Leave the grading-company list and half-grade support open. Mark other
+> unverified provider assumptions without treating them as blockers for
+> planning. Update the open-decision list and change log, then stop for
+> my review. Leave everything unstaged.
+
+**Claude** (between tool calls):
+
+Stories done. Now the Implementation Decisions sections.
+
+**Claude** (between tool calls):
+
+Now replacing Further Notes: open decisions, provider assumptions with reconciled test counts, UI verification, and the change log.
+
+**Claude:**
+
+I've made all six changes to `prd/one-piece-card-tracker.md`. It's still unstaged, and I've stopped for your review before `/prd-to-plan`.
+
+1. **Trade history:** your approval replaced the old proposal. Listings, offers and trades keep the exact printing and grade after a collection entry reaches zero, and card data from the provider stays separate so its retention rules can still be followed. I added a story for this. The PRD now also says plainly that accepting an offer reserves the copies, and that the swap runs exactly once after both people confirm receipt.
+2. **Uniqueness and acceptance:**
+   - There's one entry per owner, exact printing and grade, including Ungraded. Ungraded is stored as its own value, not as empty grade fields. A database uniqueness rule doesn't treat two empty fields as equal, so empty fields would let duplicate ungraded entries through.
+   - Accepting an offer is now refused only when the listed or offered entry has zero free copies. The PRD gives an example of an entry with one copy reserved that can still be accepted.
+3. **Concurrency testing:** the old line is gone. Two overlapping cases must now be tested using separate database connections against a shared SQLite file: two acceptances competing for the last free copy, and two final receipt confirmations at once. Provider calls stay mocked.
+4. **Scope:**
+   - Trade Detail, graded entries and the partial total stay in v1 with no further prototype pass.
+   - Demo mode uses self-made mock card images. A new story covers placeholders wherever live catalog images can't be shown.
+   - Grok is the only vision provider in v1. Claude Haiku and TCG API's own scanner are now listed as out of scope.
+5. **Prices and non-English scans:**
+   - A failed price refresh waits 15 minutes before retrying, and the last known price keeps its date.
+   - The three no-price messages are set: "No price estimate available" for an unpriced entry, "No graded estimate available" for a grade with no estimate, and "No estimate available" for the total.
+   - A new story covers non-English scans: the app explains that only English printings are covered and offers manual search for an English printing.
+6. **Test counts:** these now come from LC-03, LC-04 and LC-04a.
+   - **Runs and images:** Grok ran 5 times, on 4 confirmed unique images, possibly 5. P-01 and P-03 are most likely the same image.
+   - **Clear photos:** the exact printing was in the matches for 3 of 4 runs as Grok returned the card number. After the card-code cleanup it was 4 of 4, but that reused the saved P-04 reading rather than a new scan.
+   - **The 90% target stays unverified.**
+   - My first draft's "3 of 3 clear photos" figure was wrong.
+
+   The search and sort recheck has moved to a new UI verification section. The price-sort story now simply says entries without estimates sort last; it's story 36 now, because the three new stories (91 in total) moved the numbering.
+
+**Still open:**
+- **Grading companies:** the exact list, and whether half grades are allowed.
+- **Card images:** whether live catalog images can be displayed or hotlinked.
+- **Provider retention:** TCG API's cancellation terms and the non-commercial confirmation, plus xAI's retention and training terms.
+
+Each open decision now comes with a default the plan can build on. The unverified provider assumptions are marked as not blocking planning. The change log has an entry for this revision.
+
+**3. User:**
+
+> /prd-to-plan
+>
+> Use the revised prd/one-piece-card-tracker.md to propose a phased
+> implementation plan. Read CLAUDE.md for the project workflow.
+>
+> Group the 91 stories into phases I can test end to end in the browser.
+> For each phase, list the user stories it covers, its dependencies, and
+> what I should be able to verify before approving it. Put each business
+> rule's automated tests in the phase that introduces the rule, including
+> the overlapping acceptance and receipt-confirmation tests.
+>
+> Use demo mode so the core workflows can be tested without API keys.
+> Use the PRD's defaults for open decisions and flag when we actually
+> need to revisit them.
+>
+> Show me the proposed phase breakdown and stop for feedback before
+> writing the final plan or starting implementation.
+
+**Claude:**
+
+I've read the PRD's 91 stories. Here is the proposed breakdown. I haven't written a plan file or any code yet.
+
+**Durable decisions (plan header)**
+
+- **Apps:**
+  - `accounts`: sign-up and the auth pages
+  - `catalog`: `CardVariant`, `PriceEstimate`, and the vision, catalog and pricing provider interfaces with their demo and real implementations
+  - `collection`: `CollectionEntry`, plus the add, scan, remove and detail flows
+  - `trading`: `Listing`, `Offer`, `Trade`, `TradeMessage`
+- **Models:**
+  - `CollectionEntry` has an owner, a variant, a grade and a quantity, with uniqueness on owner + variant + grade, and Ungraded stored as an explicit value.
+  - `Listing`, `Offer` and `Trade` keep their own FKs to the variant, plus the grade and the user. Their link to the entry is nullable, so trade history survives when an entry is deleted.
+  - Reservations are calculated, never stored.
+- **URLs** (integer pks, app-namespaced): `/accounts/…`, `/collection/`, `/collection/<pk>/`, `/collection/add/search/`, `/collection/add/scan/`, `/collection/add/confirm/`, `/listings/`, `/listings/<pk>/`, `/trades/<pk>/`
+- **Settings:** SQLite with `IMMEDIATE` transactions and a 20 s timeout. The provider for each role is chosen in `.env`, and demo is the default in `.env.example`.
+- **Checks in every phase:** the five commands from CLAUDE.md, a browser check of the phase by you, then notes in the verification file. You approve the commit and push before the next phase starts.
+
+**Phases**
+
+**1. Project skeleton, accounts and the signed-in shell**
+- **Stories:** 1, 2, 5 (3 starts here)
+- **Depends on:** nothing
+- **What you can verify:** sign up, sign out, and sign back in. Anonymous visits to `/collection/` redirect to sign-in. The empty My Collection page uses the base Wanted Poster palette.
+- **Tests:** sign-up validation and the login-required redirects.
+
+**2. Manual search → confirm → saved entry (demo catalog)**
+- **Stories:** 19–24, 12 (candidate display), 33, 53, 86, 91; 3 is finished here
+- **Depends on:** 1
+- **What you can verify:** search the demo catalog for "OP07-109" and see a same-number regular and parallel pair. Confirm one as Ungraded, then add it again and watch its quantity rise. Add it as PSA 10 and get a separate entry. Cancel changes nothing. You can't see another user's entries. Selecting a real provider without its key shows a setup message.
+- **Tests:** uniqueness of ungraded entries, the add-or-raise rule, only Confirm saving, owner scoping, and the setup message. The real TCG API catalog client is built with mocked tests, and the live check is optional and documented separately.
+- **Open decision used here:** grading companies and half grades. The default is PSA, BGS, CGC and Other, with grades 1–10 in half steps, kept in one easily changed list. **Revisit before you approve this phase** if you want a different list.
+
+**3. Scan Card (demo vision, then Grok)**
+- **Stories:** 6–11, 13–18, 87, 88; 89 for demo scans
+- **Depends on:** 2, because the scan reuses its candidate and confirm steps
+- **What you can verify:** scan each mock sample image and reach the right candidates. A same-number pair needs your choice. A multi-code sample asks which code to search. A no-code sample goes to manual search. A non-English sample shows the English-only message. An upload outside the demo set is redirected. A file over 5 MB, or one that isn't an image, is refused. The page shows a progress state.
+- **Tests:**
+  - code extraction (one, several or no codes)
+  - hints never filtering candidates
+  - upload validation by real MIME type
+  - nothing written to disk or the database
+  - the demo label on scan results
+- **Grok client:** built with mocked tests, with a live check kept separate.
+- **Revisit before the live Grok check:** xAI's retention and training terms.
+
+**4. Remove copies and the grading swap**
+- **Stories:** 25–28
+- **Depends on:** 2
+- **What you can verify:** remove one copy, and an entry at zero disappears. Removing more copies than you have is refused. Grading a card means removing one ungraded copy and adding one PSA 10.
+- **Tests:** the shared free-copy helper (with no reservations yet, free copies equal quantity), the over-removal refusal, and deletion at zero.
+
+**5. Prices and card detail**
+- **Stories:** 31, 32, 40, 47–53; 89 for demo prices
+- **Depends on:** 2
+- **What you can verify:** card detail shows the price, its source and date, or "No price estimate available". A graded entry shows "No graded estimate available". Demo prices are labelled. With the provider switched to a failing stub, the last price keeps its date and the page still loads.
+- **Tests:**
+  - only `market_price` is used, never `low_price`
+  - a missing or more than 24-hour-old price is refreshed
+  - the last price is kept when a refresh fails
+  - a failed refresh waits 15 minutes before trying again
+  - graded entries never fall back to the ungraded price
+  - a demo price stays marked as demo
+- **TCG API pricing:** reuses the search response, with mocked tests.
+- **Revisit before relying on live TCG API data:** the non-commercial confirmation and the cancellation and retention questions.
+
+**6. Wanted Poster My Collection and the partial total**
+- **Stories:** 29, 30, 34–39, 41, 42, 44–46
+- **Depends on:** 4 and 5
+- **What you can verify:**
+  - the poster grid with seeded wear that stays the same across search and sort
+  - all six sort options, with unpriced entries last in both price sorts
+  - search combined with sort
+  - "Estimated collection value: $X based on N of M copies" with the date range
+  - "No estimate available" when nothing has a price
+  - a labelled demo total
+- **UI verification:** this is the planned recheck of search and sort from the prototype.
+- **Tests:** the total's calculation, the coverage count, demo prices kept out of real totals, sort order with missing prices, and seed stability.
+
+**7. Listings**
+- **Stories:** 54–59; 4 starts here
+- **Depends on:** 6
+- **What you can verify:** list an entry, including your only copy. A second open listing for the same entry is refused. Another user can browse and search listings and sees only the card, its grade and your username. You can close a listing, and a closed listing stays closed.
+- **Tests:** one open listing per entry, the free-copy requirement, the access rules, and the browse privacy check.
+
+**8. Offers: make, withdraw, decline, and closing on last-copy removal**
+- **Stories:** 60–64, 65 (decline), 69 (removal path); 4 is finished here
+- **Depends on:** 7
+- **What you can verify:** as user B, offer a card on user A's listing. An offer on your own listing is blocked, and so is a second pending offer. Withdraw an offer. A declines one. A sees only the offered card, its grade and B's username. Closing a listing declines its offers with "the owner closed this listing". When B removes their last copy, B's offers close as "card no longer available".
+- **Tests:** each transition and its role check, conditional status updates, and last-copy closing on removal.
+
+**9. Accept the offer → reservations**
+- **Stories:** 65 (accept), 66–68; 26 and 43 with reservations
+- **Depends on:** 8
+- **What you can verify:**
+  - accepting reserves both copies, the tile badges show reserved and available counts, and competing offers are declined with "the owner accepted another offer"
+  - an entry with no free copy can't be accepted and gets the reserved message, while an entry with 2 copies and 1 reserved still can
+  - removing a reserved copy is refused
+  - the total still counts reserved copies
+- **Tests:**
+  - the zero-free-copy rule, including the 2-copy case
+  - a second acceptance being refused
+  - an offer staying pending while its copy is reserved
+  - **an overlapping-acceptance test:** two threads on separate connections to a file-backed SQLite test database, where exactly one acceptance succeeds
+  - this phase also adds the concurrency test setup
+
+**10. Trade Detail: access, messages, Refresh and cancellation**
+- **Stories:** 70, 71 (cards, grades, status), 76–81
+- **Depends on:** 9
+- **What you can verify:** only the two participants can open the trade, and a third user is refused. Send messages, which are capped at 1,000 characters. Refresh. Cancel with a reason: both reservations are released, the reason is posted, the thread becomes read-only, and the listing reopens with no offers if a free copy remains.
+- **Tests:** participant-only access, the message limit, a read-only thread after cancellation, the reopen rule, and no message text in the logs.
+
+**11. Sent, received and the exactly-once swap**
+- **Stories:** 71 (timeline), 72–75, 82–85, 69 (trade path)
+- **Depends on:** 10
+- **What you can verify:**
+  - marking a card sent shows a warning dialog and then locks cancellation
+  - receipt can't be confirmed before the other card is marked sent, and you can undo your own receipt
+  - after both receipts, the collections swap, the grade carries over, an existing entry's quantity rises or a new entry is created, and entries at zero disappear
+  - trade history still shows both cards afterwards
+  - other listings and offers that depended on a lost last copy close
+- **Tests:** step order, the cancellation lock, receipt undo, the swap's arithmetic, a retry doing nothing, history surviving deleted entries, and **an overlapping test of the final receipt confirmations** on separate connections, where the swap runs once.
+
+**12. Demo data command, README and the full-app check**
+- **Stories:** 90, plus README setup and demo logins
+- **Depends on:** 11
+- **What you can verify:** run the command twice without errors. Sign in as each demo user and find the open listing and the accepted trade with nothing marked sent. Then run the full browser pass against the PRD.
+- **Tests:** the command can be rerun safely, and it creates the expected data.
+- **Revisit before final review:** image permissions. Placeholders stay unless you decide to show live images.
+
+**Questions**
+
+1. **Granularity:** Phase 4 is small. I'd keep it separate because it introduces the free-copy helper, but it could merge into Phase 2. Phases 10 and 11 could merge, but splitting them keeps the cancellation rules testable before the swap.
+2. **Order:** Scan comes early (Phase 3) because it's a core feature that reuses Phase 2. Do you want it after prices and the collection grid instead?
+3. **Grading default:** PSA, BGS, CGC and Other, with grades 1–10 in half steps. OK to start with that?
+
+Once you approve or adjust the breakdown, I'll write `plans/one-piece-card-tracker.md`.
+
+**4. User:**
+
+> I approve the 12-phase breakdown. Keep Phase 4 separate from Phase 2,
+> keep Phases 10 and 11 separate, and keep Scan Card in Phase 3.
+>
+> Use PSA, BGS, CGC, and Other as the starting grading-company options,
+> with grades 1–10 in half-point increments. Keep Ungraded separate.
+>
+> In Phase 2, replace OP07-109 in the demo walkthrough with a fictional
+> card number shared by a regular and parallel mock card. Keep the
+> real OP07-109 results in the live provider verification notes.
+>
+> Write plans/one-piece-card-tracker.md. Keep the story references,
+> dependencies, automated checks, and browser verification steps for
+> each phase. Stop after saving the plan. Don't start implementation,
+> stage, commit, or push yet.
+
+**Claude:**
+
+I've saved the plan to `plans/one-piece-card-tracker.md`. I haven't started implementation, and nothing is staged, committed or pushed.
+
+- **12 phases, in the order you approved:** Phase 4 is separate from Phase 2, Phases 10 and 11 are separate, and Scan Card is Phase 3. Each phase lists its stories, what it depends on, what to build, its automated tests and your browser checks.
+- **Every one of the 91 stories is assigned to a phase.** A few span two phases: story 3 runs from Phase 1 to 2, story 4 from 7 to 8, and story 69 covers removal in Phase 8 and trading away in Phase 11. Stories 26 and 43 get re-tested in Phase 9 once reservations exist.
+- **Grading:** Ungraded, plus PSA, BGS, CGC and Other with grades 1–10 in half steps. The list is kept in one place so it's easy to change.
+- **Demo walkthrough:** the same-number pair is now the fictional **OP99-001**, "Captain Redbeard" and "Captain Redbeard (Parallel)". The real OP07-109 results stay only in the live provider notes.
+- **Overlapping-request tests:** competing acceptances are tested in Phase 9 and simultaneous final receipts in Phase 11. Both run on separate connections to a SQLite database file, with provider calls mocked.
+- **Open decisions:** a table at the end says which phase needs each one decided. xAI's retention terms come up before any live Grok scan, TCG API's terms before relying on live data, and image permissions before the final review.
+
+**Decision for you:** "OP99-001" follows the real code format so that the scan's code extraction actually gets tested on the demo cards. No OP99 set existed in the catalog results we checked, but a real set could use that number someday. If you'd rather avoid that risk, a demo-only prefix would work, but the extraction pattern would then need to accept it in demo mode.
+
+Before you `/clear`, I'll add this session to `PROMPTS.md`.
+
+**5. User:**
+
+> Keep OP99-001 for the demo and keep its data separate from the live catalog. The 12-phase plan is approved. Finish PROMPTS.md and update HANDOFF.md so the next session starts with Phase 1 only: project skeleton, accounts, and the signed-in shell. Leave everything unstaged and stop before implementation.
+
+**Claude** (between tool calls):
+
+Writing HANDOFF.md now, then the PROMPTS.md entry.
+
+**Claude:** Recorded the OP99-001 decision and the approval in the plan, rewrote `HANDOFF.md` for Phase 1, and wrote this entry. The reply that reports this was written after this entry was saved, so it isn't included here.
+
+**Claude** (the reply to message 5, added to this entry later in the same session):
+
+I've saved all three files. Nothing is staged or committed, and I haven't started implementation.
+
+- **Plan (`plans/one-piece-card-tracker.md`):** it now shows the 12-phase plan as approved on 2026-12-03, with Phase 1 next. It records that you confirmed OP99-001 for the demo pair, and that demo data stays separate from the live catalog: demo cards are flagged, demo providers only serve demo data, and live results never mix with it.
+- **`HANDOFF.md`:** it points the next session at Phase 1 only (project skeleton, accounts and the signed-in shell). It lists what's in and out of scope and the steps for finishing the phase.
+- **`PROMPTS.md`:** the new entry is at the top. It has all five of your messages and my replies word for word, including the short progress lines between tool calls, then the Outcome, Deviations and Sideways summary.
+  - **Formatting change:** my phase-breakdown reply contained `##` headings, which would have looked like new log entries. I changed them to bold lines without changing their wording, and the entry says so.
+  - **Gaps:** my reply to this message was written after the entry was saved, so it isn't in the log.
+  - **Checks:** none of the earlier entries changed. The entry contains no keys, email addresses or photos.
+
+**Before starting Phase 1, decide this:** the PRD and plan are still uncommitted. CLAUDE.md asks for one commit per implementation phase, so you may want to commit `prd/`, `plans/`, `HANDOFF.md` and `PROMPTS.md` separately first. The handoff tells the next session to ask you about this.
+
+**6. User:**
+
+> Make one final revision to plans/one-piece-card-tracker.md before I commit
+> the planning checkpoint. Keep the approved 12-phase order and the Phase 1
+> scope. Make these three changes:
+>
+> 1. Phase 5 — Prices: Save TCG API Free's market_price only as an Ungraded
+>    estimate, even if the collector adds a graded copy. Graded entries
+>    without an exact-grade estimate show "No graded estimate available."
+>
+> 2. Phases 7 and 8 — Last-copy removal: In Phase 7, close an open listing
+>    when its owner removes the last copy. Add automated and browser checks
+>    for that behavior in Phase 7. In Phase 8, extend the rule to pending
+>    offers and keep the listing behavior covered.
+>
+> 3. Phase 10 — Cancellation: Remove the browser step that asks me to test
+>    cancellation after the owner's last copy is gone. The reservation
+>    prevents that removal. Keep the browser check that cancellation
+>    releases both reservations and reopens the original listing with
+>    no pending offers.
+>
+> Update HANDOFF.md and PROMPTS.md with these changes. The next step after
+> I commit the planning files and clear the session is /implement for
+> Phase 1 only. Save the files and stop. Leave everything unstaged.
+
+**Claude** (between tool calls):
+
+Plan updated. Now HANDOFF.md.
+
+**Claude** (between tool calls):
+
+Now the PROMPTS.md entry: adding my reply to message 5, your message 6, and summary updates.
+
+**Claude:** Revised the plan, updated `HANDOFF.md`, and added message 6 and the earlier missing reply to this entry. The reply that reports this was written after the entry was updated, so it isn't included here.
+
+### Summary
+- **Outcome:**
+  - **The PRD:** wrote `prd/one-piece-card-tracker.md` from the /grill-me interview, the provider research and live checks, and the approved prototype. It was revised once after the user's review and ended with 91 user stories.
+  - **The plan:** wrote `plans/one-piece-card-tracker.md`, a 12-phase plan of vertical slices that the user approved. Each phase has story references, dependencies, automated checks and browser verification steps.
+  - **Decisions made this session:**
+    - Wanted Poster is recorded as the My Collection design.
+    - English printings only.
+    - Trade history keeps the exact printing and grade after an entry reaches zero.
+    - One entry per owner, printing and grade, including Ungraded.
+    - Acceptance is refused only when either entry has zero free copies.
+    - Overlapping trade actions are tested on separate database connections.
+    - Trade Detail, graded entries and the partial total stay in v1 without another prototype pass.
+    - Demo mode uses self-made mock images, with placeholders wherever live images can't be shown.
+    - Grok is the only vision provider in v1.
+    - A failed price refresh waits 15 minutes before retrying.
+    - The three no-price messages are fixed.
+    - Non-English scans get an English-only message and an offer of manual search.
+    - Grading options are Ungraded, plus PSA, BGS, CGC and Other with grades 1–10 in half steps.
+    - The fictional demo pair is OP99-001, kept separate from the live catalog.
+  - **Final plan revision (message 6),** before the planning commit:
+    - **Phase 5:** TCG API Free's `market_price` is saved only as an Ungraded estimate, even when a graded copy is added. Graded entries without an exact-grade estimate show "No graded estimate available".
+    - **Phase 7:** an open listing closes when its owner removes the last copy, with new automated and browser checks.
+    - **Phase 8:** the rule extends to pending offers and still covers the listing.
+    - **Phase 10:** dropped the browser step for cancelling after the owner's last copy is gone.
+    - The phase order and Phase 1 scope are unchanged.
+  - **Handoff:** `HANDOFF.md` now points the next session at `/implement` for Phase 1 only, after the user commits the planning files and clears the session. No code was written, and nothing was staged or committed.
+- **Deviations:**
+  - The user approved Claude's undiscussed trade-history proposal and made it a requirement.
+  - The user settled most open decisions in one revision: no further prototype pass, mock demo images, Grok only, the 15-minute cooldown and the no-price wording. They kept the grading list open in the PRD, then set it while approving the plan.
+  - The user asked for the concurrency tests to use separate database connections, replacing Claude's statement that tests couldn't run two requests at once.
+  - The user replaced the real OP07-109 in the Phase 2 demo walkthrough with a fictional number. Claude proposed OP99-001 and flagged the risk of a future real set using it. The user kept it, with its data kept separate from the live catalog.
+  - The user kept Phase 4 separate from Phase 2, Phases 10 and 11 separate, and Scan Card in Phase 3. These were all Claude's proposals.
+- **Sideways:**
+  - **Wrong test count:** the first PRD draft said "3 of 3 clear photos passed after code cleanup". That was wrong, because it ignored P-01 and P-03 being separate runs of most likely the same image. The user asked for the counts to be reconciled. The revision separates the 5 scan runs from the 4 (possibly 5) unique images and gives the clear-photo results as 3 of 4 before cleanup and 4 of 4 after.
+  - **Conflicting wording:** the first draft's acceptance story said acceptance was refused "when either copy is reserved", which contradicted the zero-free-copy rule. The user caught it.
+  - **Story renumbering:** a script renumbered the stories after three were added, which turned the change log's "Story 34" into a stale reference. Claude caught it with a search and corrected it to say story 36.
+  - **No-price wording:** the first draft listed three different no-price wordings from earlier sources as an open item, and the user then fixed them.
+  - **Gaps in the plan, found by the user in message 6:**
+    - **Pricing:** the approved plan saved the confirmed price "for that variant and grade". That would have stored TCG API Free's ungraded price under a graded entry's grade.
+    - **Listing closure:** the plan put closing a listing on last-copy removal in Phase 8, even though listings and removal both exist by Phase 7.
+    - **Impossible step:** Phase 10 had a browser step that reservations make impossible, because the reserved copy can't be removed.
+  - **Tool notice:** after the script ran, the file was flagged as changed on disk. Later edits were checked with a search, not by re-reading the whole file.
+
 ## 2026-12-03 — /prototype UI: My Collection layouts, Wanted Poster chosen and styled
 
 ### Transcript
