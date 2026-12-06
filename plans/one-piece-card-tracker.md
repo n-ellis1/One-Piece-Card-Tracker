@@ -6,7 +6,8 @@
   - **Phase 1: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-01.md](../docs/verification/phase-01.md).
   - **Phase 2: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-02.md](../docs/verification/phase-02.md).
   - **Phase 3: complete** (2026-12-06). The user verified it in the browser in demo mode. The optional live Grok check is pending. See [docs/verification/phase-03.md](../docs/verification/phase-03.md).
-  - **Next: Phase 4.**
+  - **Phase 4: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-04.md](../docs/verification/phase-04.md).
+  - **Next: Phase 5.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -58,6 +59,7 @@ Durable decisions that apply across all phases:
   - `/accounts/signup/`, `/accounts/login/`, `/accounts/logout/`
   - `/collection/`, `/collection/<pk>/`
   - `/collection/add/search/`, `/collection/add/scan/`, `/collection/add/scan/results/` (added in Phase 3), `/collection/add/confirm/`
+  - `/collection/<pk>/remove/` (added in Phase 4, POST only)
   - `/listings/`, `/listings/<pk>/`
   - `/trades/<pk>/`
   - Every state change is a POST with CSRF protection.
@@ -225,18 +227,25 @@ The vision provider interface, with a demo provider that recognizes the bundled 
 
 The shared free-copy helper. With no trades yet, free copies equal the quantity. The owner can remove copies from an entry. A removal above the free copies is refused, and an entry is deleted when its quantity reaches 0. Grading a card uses the existing flows: remove one ungraded copy, then add one graded copy.
 
+**Status: complete (2026-12-06).** Results are in [docs/verification/phase-04.md](../docs/verification/phase-04.md).
+
+- **Shared helper:** `collection.availability.free_copies(entry)` returns the quantity for now. Phase 9 subtracts reservations in this one function, and Phases 7 to 9 reuse it.
+- **Removal:** `collection.services.remove_copies()` runs the owner-scoped lookup, the free-copy check, a conditional decrement and the deletion at 0 in one transaction.
+- **New URL:** `/collection/<pk>/remove/`, POST only. Another collector's entry, or a missing one, is a 404.
+- **The Remove box has no browser-side maximum,** so the server's free-copy check, and its message, is the only limit once reservations exist.
+
 ### Automated checks
 
-- [ ] Free copies equal the quantity when there are no trades.
-- [ ] A removal above the free copies is refused, and nothing changes.
-- [ ] An entry is deleted when its quantity reaches 0.
-- [ ] Only the owner can remove copies.
+- [x] Free copies equal the quantity when there are no trades.
+- [x] A removal above the free copies is refused, and nothing changes.
+- [x] An entry is deleted when its quantity reaches 0.
+- [x] Only the owner can remove copies.
 
 ### Browser verification
 
-- [ ] Remove one of two copies, then the last one. Check that the entry disappears.
-- [ ] Try to remove more copies than you own. Check that it's refused with a clear message.
-- [ ] Grade a card: remove one ungraded copy, add it as PSA 10, and check that both entries are correct.
+- [x] Remove one of two copies, then the last one. Check that the entry disappears.
+- [x] Try to remove more copies than you own. Check that it's refused with a clear message.
+- [ ] Grade a card: remove one ungraded copy, add it as PSA 10, and check that both entries are correct. **Optional in the steps given to the user and not reported separately.** It uses only the remove and add flows, which were both verified.
 
 ---
 

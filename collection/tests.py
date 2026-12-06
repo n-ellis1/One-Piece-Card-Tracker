@@ -9,7 +9,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
@@ -21,6 +21,7 @@ from catalog.providers import ProviderError
 from catalog.uploads import MAX_SCAN_BYTES
 from catalog.vision import ScanReading
 
+from .availability import free_copies
 from .forms import ScanUploadForm
 from .grades import UNGRADED
 from .models import CollectionEntry
@@ -886,3 +887,137 @@ class PhotoNeverStoredTests(TestCase):
         self.assertNotIn("secret-photo", logged)
         self.assertEqual(CardVariant.objects.count(), 0)
         self.assertEqual(CollectionEntry.objects.count(), 0)
+
+
+class RemoveCopiesTests(TestCase):
+    """Phase 4: removing copies, checked against the shared free-copy rule."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(self.owner)
+        self.entry = CollectionEntry.objects.create(
+            owner=self.owner,
+            variant=make_variant(),
+            grading_company=UNGRADED,
+            grade="",
+            quantity=2,
+        )
+
+    def remove(self, entry, count):
+        return self.client.post(
+            reverse("collection:remove", args=[entry.pk]), {"count": count}, follow=True
+        )
+
+    def test_removing_more_than_the_free_copies_is_refused_and_changes_nothing(self):
+        """TDD behavior 1: a removal above the free copies is refused, with a clear message."""
+        response = self.remove(self.entry, 3)
+
+        self.assertRedirects(response, reverse("collection:index"))
+        self.assertIn(
+            "You can't remove 3 copies of Captain Redbeard (Ungraded). "
+            "Only 2 are free to remove. Nothing was removed.",
+            message_texts(response),
+        )
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.quantity, 2)
+
+    def test_removing_copies_lowers_the_quantity_and_the_last_copy_deletes_the_entry(self):
+        """TDD behavior 2: each removal lowers the quantity; reaching 0 deletes the entry."""
+        response = self.remove(self.entry, 1)
+
+        self.assertIn(
+            "Removed 1 copy of Captain Redbeard (Ungraded). You now have 1.",
+            message_texts(response),
+        )
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.quantity, 1)
+
+        response = self.remove(self.entry, 1)
+
+        self.assertIn(
+            "Removed 1 copy of Captain Redbeard (Ungraded). It's no longer in your collection.",
+            message_texts(response),
+        )
+        self.assertFalse(CollectionEntry.objects.filter(pk=self.entry.pk).exists())
+        self.assertEqual(list(response.context["entries"]), [])
+
+    def test_only_the_owner_can_remove_copies(self):
+        """TDD behavior 3: another collector gets a 404 and the entry doesn't change."""
+        other = User.objects.create_user(username="usopp", password="x")
+        self.client.force_login(other)
+
+        response = self.client.post(
+            reverse("collection:remove", args=[self.entry.pk]), {"count": 1}
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.quantity, 2)
+
+    def test_free_copies_equal_the_quantity_when_there_are_no_trades(self):
+        self.assertEqual(free_copies(self.entry), 2)
+
+    def test_removing_exactly_the_free_copies_deletes_the_entry_in_one_step(self):
+        response = self.remove(self.entry, 2)
+
+        self.assertIn(
+            "Removed 2 copies of Captain Redbeard (Ungraded). It's no longer in your collection.",
+            message_texts(response),
+        )
+        self.assertFalse(CollectionEntry.objects.filter(pk=self.entry.pk).exists())
+
+    def test_invalid_counts_are_refused_and_change_nothing(self):
+        cases = {
+            "0": "Remove at least 1 copy. Nothing was removed.",
+            "-1": "Remove at least 1 copy. Nothing was removed.",
+            "1.5": "Enter a whole number of copies to remove. Nothing was removed.",
+            "two": "Enter a whole number of copies to remove. Nothing was removed.",
+            "": "Enter how many copies to remove. Nothing was removed.",
+        }
+        for count, message in cases.items():
+            with self.subTest(count=count):
+                response = self.remove(self.entry, count)
+                self.assertRedirects(response, reverse("collection:index"))
+                self.assertIn(message, message_texts(response))
+                self.entry.refresh_from_db()
+                self.assertEqual(self.entry.quantity, 2)
+
+    def test_a_missing_entry_is_a_404(self):
+        response = self.client.post(reverse("collection:remove", args=[99999]), {"count": 1})
+        self.assertEqual(response.status_code, 404)
+
+    def test_signed_out_visitors_are_sent_to_sign_in_and_nothing_changes(self):
+        self.client.logout()
+        url = reverse("collection:remove", args=[self.entry.pk])
+
+        response = self.client.post(url, {"count": 1})
+
+        self.assertRedirects(response, f"{reverse('accounts:login')}?next={url}")
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.quantity, 2)
+
+    def test_get_is_not_allowed_and_changes_nothing(self):
+        response = self.client.get(reverse("collection:remove", args=[self.entry.pk]), {"count": 1})
+
+        self.assertEqual(response.status_code, 405)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.quantity, 2)
+
+    def test_removal_requires_a_csrf_token(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+
+        response = client.post(reverse("collection:remove", args=[self.entry.pk]), {"count": 1})
+
+        self.assertEqual(response.status_code, 403)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.quantity, 2)
+
+    def test_each_entry_on_my_collection_has_a_remove_form(self):
+        response = self.client.get(reverse("collection:index"))
+
+        self.assertContains(
+            response, f'action="{reverse("collection:remove", args=[self.entry.pk])}"'
+        )
+        self.assertContains(response, "Copies to remove")
+        self.assertContains(response, "csrfmiddlewaretoken")

@@ -53,6 +53,19 @@ class ScanUploadForm(forms.Form):
             raise forms.ValidationError(self.error_messages["damaged"], code="damaged") from None
 
 
+class RemoveCopiesForm(forms.Form):
+    count = forms.IntegerField(
+        label="Copies to remove",
+        min_value=1,
+        initial=1,
+        error_messages={
+            "required": "Enter how many copies to remove.",
+            "invalid": "Enter a whole number of copies to remove.",
+            "min_value": "Remove at least 1 copy.",
+        },
+    )
+
+
 class GradeForm(forms.Form):
     grading_company = forms.ChoiceField(
         label="Grading company", choices=COMPANY_CHOICES, initial=UNGRADED

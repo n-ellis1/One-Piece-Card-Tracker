@@ -235,3 +235,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .english-only { margin-bottom: 16px; }
 .english-label { border-left-color: var(--red-dark); }
 .btn:disabled { opacity: .6; cursor: wait; }
+
+/* Phase 4: removing copies */
+.remove-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.remove-form label { font-weight: bold; }
+.remove-form input { width: 5em; padding: 4px 6px; font: inherit; border: 1px solid var(--tan-dark); border-radius: 4px; }

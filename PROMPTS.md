@@ -28,6 +28,287 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 4: remove copies and the shared free-copy check
+
+### Transcript
+
+- **User messages:** copied word for word. Message 1 was pasted in. Messages 2 to 6 appear as typed.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. Before the session, the user switched the model to Opus 5.5 with `/model`.
+- **Not included:** Claude's last reply, the report after committing and pushing, because it was written after this entry was committed.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 4 makes no provider calls.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 4
+>
+> Read HANDOFF.md and pick up with Phase 4. Let’s add a way to remove
+> copies from My Collection. I should be able to remove one or more
+> copies I own, get a clear error if I try to remove too many, and see
+> the entry disappear when I remove the last copy. Use the shared
+> free-copy check so reservations can build on it later.
+>
+> Stick to Phase 4. Pause after each expected TDD failure so I can review
+> it before you write the fix. When it’s ready, run the five checks and
+> tell me what to try in the browser. Wait for my approval before marking
+> the phase complete, committing, or pushing.
+
+**Claude:**
+
+I've read HANDOFF.md, the PRD, the plan, and the collection code. Before I write any tests, here's how I'd build Phase 4 and which behaviours I'd develop test-first.
+
+**Planned design (Phase 4 only):**
+- **Free-copy helper:** `collection/availability.py` gets `free_copies(entry)`. For now it returns the entry's quantity. Phase 9 will subtract reserved copies inside this same function, so listings, offers and acceptance can all use it later.
+- **Removal service:** `remove_copies(owner, entry_pk, count)` in `collection/services.py`. In one atomic block, it loads the entry for that owner only, checks the free copies, and refuses if `count` is more than that. Otherwise it lowers the quantity with a conditional update and deletes the entry if it reaches 0.
+- **URL:** a new POST-only, CSRF-protected endpoint at `/collection/<pk>/remove/`. Another collector's entry, or one that doesn't exist, returns a 404. This route is an addition to the plan's URL list, so I'll record it in the plan.
+- **Form:** each entry in My Collection gets a small form with "Copies to remove" (at least 1) and a Remove button. Success and refusal messages appear on My Collection.
+- **Grading:** a card is graded with the existing flows: remove one Ungraded copy, then add it again as PSA 10. Nothing new is needed for that.
+
+**TDD behaviours I'd pick:**
+
+1. **Refusing a removal of more than the free copies.** The POST is refused with a clear message and the quantity doesn't change. This is the core rule Phase 9 builds on, and a test describes it exactly.
+2. **Removing copies lowers the quantity, and removing the last copy deletes the entry.** Two removals from a 2-copy entry show both results. It's simple to observe and easy to get wrong with an off-by-one or by leaving a 0-quantity row.
+3. **Only the owner can remove copies.** Another collector's POST to the same URL returns 404, and the entry doesn't change. This is an access rule with a clear observable result.
+
+Everything else is built and tested the normal way: the helper returns the quantity when there are no trades, the count must be a whole number of at least 1, anonymous visitors are redirected, GET is refused, and the template and messages work.
+
+Should I go ahead with these three? Following your rule, I'll stop after each failing test so you can review it before I write the fix.
+
+**2. User:**
+
+> Yep, go ahead with those three. Keep the free-copy helper shared so Phase 9 can account for reservations later. For grading, the existing flow is fine for now: remove one Ungraded copy and add it again with the new grade. Start with the over-removal test, show me that it fails for the expected reason, and wait for my review before writing the fix.
+
+**Claude** (between tool calls):
+
+I'll add only the scaffolding first: the URL, the form, the shared helper, and a view stub that accepts the POST and does nothing. That way the test fails on an assertion, not on a missing route.
+
+**Claude** (between tool calls):
+
+Now the test, added at the end of `collection/tests.py`:
+
+**Claude:**
+
+The over-removal test is RED. It failed on an assertion, which is the expected kind of failure, so I've stopped before writing the fix.
+
+**The test** (`RemoveCopiesTests` at the end of `collection/tests.py`):
+- Nami owns an Ungraded Captain Redbeard entry with quantity 2. With no trades yet, both copies are free.
+- She POSTs `count=3` to `/collection/<pk>/remove/` and follows the redirect.
+- It expects three things:
+  - the request ends on My Collection
+  - the message reads: *"You can't remove 3 copies of Captain Redbeard (Ungraded). Only 2 are free to remove. Nothing was removed."*
+  - the quantity is still 2
+
+**Why it fails:**
+```
+AssertionError: "You can't remove 3 copies of Captain Redbeard (Ungraded). Only 2 are free to remove. Nothing was removed." not found in []
+```
+The route and form exist, but the view is a stub that redirects without checking anything, so no refusal message is shown.
+
+One caveat: the quantity check would already pass, only because the stub changes nothing. The message check is what fails now. The quantity check starts to matter in the next test, once removal actually changes data.
+
+**What passing will prove:**
+- A removal is checked against `free_copies()` from the shared helper in `collection/availability.py`, not the raw quantity. Phase 9 can then subtract reservations in that one function, and this refusal will cover reserved copies with no other change.
+- The collector sees a clear message that names the card, its grade and how many copies are free.
+- Nothing is written to the database.
+
+**What I'd write to make it pass:**
+- `remove_copies()` in `collection/services.py`. In one atomic block it loads the entry for that owner, calls `free_copies()`, and raises a `NotEnoughFreeCopies` error if the count is too high.
+- The `remove` view turns that error into the message above.
+
+I'll keep the fix minimal: no decrement or delete yet, because the next test drives that.
+
+If the wording or the assertions should change, tell me now, because this test becomes the definition of correct. Otherwise, say go ahead and I'll write the fix.
+
+**3. User:**
+
+> Yep, the wording and assertions look good. Add the refusal check using free_copies() and keep this fix focused on over-removal. Rerun the test, then pause at the expected RED for decrementing the quantity and deleting the last copy.
+
+**Claude** (between tool calls):
+
+Behaviour 1 is GREEN, and all 54 collection tests pass. Now the second test:
+
+**Claude** (between tool calls):
+
+I'll use the page's `entries` instead of matching markup, because that's sturdier:
+
+**Claude:**
+
+Behaviour 1 is GREEN, and behaviour 2's test is RED. I've stopped before writing the fix.
+
+**Behaviour 1 (over-removal) is GREEN:**
+- `remove_copies()` in `collection/services.py` loads the entry, calls `free_copies()` in the same atomic block, and raises `NotEnoughFreeCopies` when the count is higher than the free copies.
+- The view turns that error into the refusal message. The message says "copy" or "copies" and "is" or "are" to match the numbers.
+- All 54 collection tests pass.
+- That fix implements the real rule rather than just satisfying the test, because the check goes through the shared helper.
+- **One gap to close later:** the service doesn't check the owner yet; it loads the entry by its ID alone. I left that out on purpose so that behaviour 3's test can fail first. It gets fixed in that step, before the phase ends.
+
+**Behaviour 2's test** is `test_removing_copies_lowers_the_quantity_and_the_last_copy_deletes_the_entry`:
+- Starting from the same 2-copy Ungraded Captain Redbeard entry, it removes 1 copy and expects:
+  - the message *"Removed 1 copy of Captain Redbeard (Ungraded). You now have 1."*
+  - the quantity is now 1
+- It then removes 1 more copy and expects:
+  - the message *"Removed 1 copy of Captain Redbeard (Ungraded). It's no longer in your collection."*
+  - the entry row is gone
+  - My Collection lists no entries
+
+**Why it fails:**
+```
+AssertionError: 'Removed 1 copy of Captain Redbeard (Ungraded). You now have 1.' not found in []
+```
+The service checks the free copies but doesn't change anything yet, so no success message is shown.
+
+**What passing will prove:**
+- A removal within the free copies lowers the quantity by exactly the requested count.
+- An entry is deleted when it reaches 0, rather than staying as a 0-quantity row.
+- The collector is told which of those two things happened.
+
+**What I'd write to make it pass:**
+- In `remove_copies()`, a conditional update `filter(pk=…, quantity__gte=count).update(quantity=F("quantity") - count)`, following the plan's concurrency rule.
+- Then the entry is deleted if its quantity is 0, and the view shows the matching success message.
+
+If the wording or assertions should change, tell me now. Otherwise, say go ahead and I'll write the fix.
+
+**4. User:**
+
+> The decrement and last-copy tests match what I want. Before adding the write, show me the expected failure for the owner-scoping test too. Then add the owner-scoped lookup, decrement, and zero-quantity deletion together in the same transaction. Rerun all three removal tests and the full suite.
+
+**Claude** (between tool calls):
+
+First, the owner-scoping test:
+
+**Claude** (between tool calls):
+
+Behaviour 3 is RED for the expected reason: the lookup isn't limited to the owner, so Usopp's POST got through and was redirected (`302 != 404`). Now the fix, with the owner-scoped lookup, the decrement and the deletion in one transaction:
+
+**Claude:**
+
+All three removal behaviours are now GREEN, and the full suite passes (81 tests: the 78 from earlier plus these 3).
+
+**Behaviour 3 (owner scoping) was RED first, for the expected reason:**
+```
+FAIL: test_only_the_owner_can_remove_copies
+AssertionError: 302 != 404
+```
+Usopp, logged in as a second collector, POSTs `count=1` to Nami's entry. The test expects a 404 and Nami's quantity still at 2. The lookup wasn't limited to the owner yet, so the request was accepted and redirected.
+
+**What made all three pass:**
+- **`remove_copies()` in `collection/services.py`** now does everything in one transaction:
+  - It loads the entry with `owner=owner`, so another collector's entry is never found.
+  - It calls `free_copies()`, the shared helper that Phase 9 will extend, and refuses if the count is too high.
+  - It lowers the quantity with a conditional update (`quantity__gte=count`). If no row changed, it refuses instead of going below zero.
+  - It deletes the entry if the quantity reaches 0, then returns the entry and how many copies are left.
+- **The `remove` view:**
+  - It returns a 404 for an entry that isn't the collector's, whether it belongs to someone else or doesn't exist. It checks this before reading the form, so even a bad count on someone else's entry can't reveal anything.
+  - A count that isn't a whole number of at least 1 shows the form's message plus "Nothing was removed."
+  - Each result gets its matching message: the refusal, "You now have N.", or "It's no longer in your collection."
+
+As far as I can tell, this implements the behaviours rather than only satisfying the tests. The removal goes through the same shared check that later phases will use, the owner rule is enforced in the database query itself, and deleting at zero happens in the same transaction as the decrement.
+
+**Still to do for Phase 4:**
+- Add the Remove form to each entry on My Collection. It isn't in the template yet, so you can't try removal in the browser.
+- Add the plain tests:
+  - `free_copies()` equals the quantity when there are no trades
+  - an invalid count is refused
+  - anonymous visitors are redirected to sign-in
+  - a GET is refused
+- Run the five checks, then give you the browser steps.
+
+Should I carry on with those?
+
+**5. User:**
+
+> Yep, finish Phase 4. Add the Remove form to each entry in My Collection and cover the remaining cases you listed: free-copy count, invalid quantities, signed-out requests, and GET requests. Run the five checks, then give me the browser steps for removing one copy, trying to remove too many, and removing the last copy. Wait for my browser approval before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll drop the `max` attribute. Free copies will differ from the quantity once Phase 9 adds reservations, and the browser's built-in limit would block a too-high request before the server could explain why.
+
+**Claude** (between tool calls):
+
+Now the remaining tests:
+
+**Claude** (between tool calls):
+
+The URL is namespaced. I'll fix the test's URL name, a mechanical repair:
+
+**Claude:**
+
+Phase 4 is built and all five checks pass. Next is your browser check; I haven't marked the phase complete, committed or pushed.
+
+**What I added:**
+- **Remove form:** each entry on My Collection now has a "Copies to remove" box (starting at 1) and a Remove button. It sends a POST with CSRF protection.
+- **No browser-side maximum:** I left `max` off the input on purpose. Once Phase 9 adds reservations, free copies can be fewer than the quantity, so the server's check is the only limit, and its message explains the reason. This also means you can see the refusal in the browser.
+- **Plain tests (8):**
+  - `free_copies()` equals the quantity when there are no trades.
+  - Removing all copies at once deletes the entry.
+  - Invalid counts are refused and change nothing: `0` and `-1` show "Remove at least 1 copy", `1.5` and `two` show "Enter a whole number", and an empty box shows "Enter how many". Each also says "Nothing was removed."
+  - An entry that doesn't exist returns a 404.
+  - A signed-out POST is redirected to sign-in, and nothing changes.
+  - A GET returns 405, and nothing changes.
+  - A POST without a CSRF token returns 403.
+  - Each entry on My Collection shows the Remove form.
+- **One test repair:** the sign-in URL is namespaced, so I changed `login` to `accounts:login`. It doesn't change what the test checks.
+
+**Checks:**
+
+| Check | Result |
+|---|---|
+| `manage.py check` | No issues |
+| `makemigrations --check --dry-run` | No changes detected |
+| `manage.py test` | **89 tests, OK** (78 before plus 11 for removal) |
+| `ruff check .` | All checks passed |
+| `ruff format --check .` | Passed after Ruff reformatted one test call |
+
+**Browser steps.** Start the server with `uv run python manage.py runserver`, keep `CATALOG_PROVIDER=demo`, and sign in.
+
+1. **Set up:** go to Add a card, search **OP99-001**, and confirm "Captain Redbeard" as **Ungraded** twice. My Collection should show **Quantity: 2**.
+2. **Remove one copy:** on that entry, leave "Copies to remove" at 1 and click Remove. You should see "Removed 1 copy of Captain Redbeard (Ungraded). You now have 1." and Quantity: 1.
+3. **Try to remove too many:** enter **3** and click Remove. You should see "You can't remove 3 copies of Captain Redbeard (Ungraded). Only 1 is free to remove. Nothing was removed." The quantity should still be 1.
+4. **Remove the last copy:** enter 1 and click Remove. You should see "Removed 1 copy of Captain Redbeard (Ungraded). It's no longer in your collection." The entry should disappear, and if nothing else is left, the empty-collection message should appear.
+5. **Optional, grading:** add Captain Redbeard as Ungraded once, remove it with the form, then add the same printing as **PSA 10**. Only the PSA 10 entry should remain.
+
+Tell me how these go. Once you approve, I'll write `docs/verification/phase-04.md`, mark Phase 4 complete in the plan, record the new `/collection/<pk>/remove/` URL there, and update PROMPTS.md. Then I'll ask before staging, committing or pushing.
+
+**6. User:**
+
+> Phase 4 passed my browser checks. Removing one copy lowered the quantity, trying to remove too many showed an error and left the quantity alone, and removing the last copy cleared the entry. Please record the results in docs/verification/phase-04.md, mark Phase 4 complete in the plan, and update README.md, PROMPTS.md, and HANDOFF.md. Go ahead and stage, commit, and push the Phase 4 changes, then stop before starting Phase 5.
+
+**Claude** (between tool calls):
+
+Now the verification notes:
+
+**Claude** (between tool calls):
+
+Now the plan:
+
+**Claude** (between tool calls):
+
+Now the README:
+
+**Claude** (between tool calls):
+
+Now HANDOFF.md, rewritten for Phase 5:
+
+**Claude** (between tool calls):
+
+Now the PROMPTS.md entry, placed at the top as the newest:
+
+### Summary
+- **Outcome:**
+  - **Phase 4 built and verified** by the user in the browser: removing one copy, refusing too many, and clearing the entry at the last copy all passed. All five checks pass with 89 tests (78 before the phase).
+  - **`collection/availability.py`:** `free_copies(entry)`, the shared free-copy check, which returns the quantity until Phase 9 adds reservations.
+  - **`remove_copies()`** runs the owner-scoped lookup, the free-copy check, a conditional decrement and the deletion at 0 in one transaction.
+  - **New URL `/collection/<pk>/remove/`** (POST only, 404 for an entry that isn't the collector's), and a Remove form on each My Collection entry.
+  - **Docs:** `docs/verification/phase-04.md`, the plan (Phase 4 complete, new URL recorded), the README and `HANDOFF.md` (now for Phase 5).
+- **Deviations:**
+  - **The user asked for behaviour 3's RED before behaviour 2's fix,** then for the owner-scoped lookup, decrement and deletion in one fix. Behaviour 1's fix had deliberately left the lookup unscoped so behaviour 3 could fail first, which Claude flagged at the pause.
+  - **The Remove box has no `max`,** Claude's call, so the server's free-copy message is the only limit once reservations exist.
+  - **The optional grading browser step** wasn't reported separately by the user.
+- **Sideways:**
+  - **Test 1's quantity assertion passed against the stub** (the stub changed nothing). Claude said so at the RED pause; the message assertion carried the failure.
+  - **A test reversed `login` instead of `accounts:login`,** caught on the first run and repaired without changing the assertion.
+  - **`ruff format --check` failed once** on a call that fit on one line, fixed with `ruff format`.
+
 ## 2026-12-06 — /implement Phase 3: Scan Card (demo vision, Grok client, upload checks)
 
 ### Transcript

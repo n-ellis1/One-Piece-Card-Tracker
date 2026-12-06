@@ -6,7 +6,48 @@ from django.utils import timezone
 
 from catalog.models import CardVariant
 
+from .availability import free_copies
 from .models import CollectionEntry
+
+
+class NotEnoughFreeCopies(Exception):
+    """A removal asked for more copies than the entry has free."""
+
+    def __init__(self, entry, requested, free):
+        self.entry = entry
+        self.requested = requested
+        self.free = free
+        super().__init__(f"Requested {requested}, only {free} free.")
+
+
+@transaction.atomic
+def remove_copies(owner, entry_pk, count):
+    """Remove `count` copies from one of the owner's entries.
+
+    Refuses more than the entry's free copies. The free-copy check, the
+    decrement and the deletion at zero happen in one atomic block (an IMMEDIATE
+    transaction on SQLite, so the write lock is held before anything is read).
+    Raises CollectionEntry.DoesNotExist when the owner has no such entry.
+    Returns (entry, remaining quantity); a remaining quantity of 0 means the
+    entry was deleted.
+    """
+    entry = CollectionEntry.objects.select_related("variant").get(pk=entry_pk, owner=owner)
+    free = free_copies(entry)
+    if count > free:
+        raise NotEnoughFreeCopies(entry, count, free)
+
+    # Conditional update: only applies if the copies are still there.
+    updated = CollectionEntry.objects.filter(pk=entry.pk, quantity__gte=count).update(
+        quantity=F("quantity") - count
+    )
+    if not updated:
+        entry.refresh_from_db()
+        raise NotEnoughFreeCopies(entry, count, free_copies(entry))
+
+    entry.refresh_from_db(fields=["quantity"])
+    if entry.quantity == 0:
+        CollectionEntry.objects.filter(pk=entry.pk, quantity=0).delete()
+    return entry, entry.quantity
 
 
 @transaction.atomic

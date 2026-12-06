@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
@@ -18,7 +19,7 @@ from catalog.providers import (
 from catalog.uploads import inspect_image
 from catalog.vision import UnrecognizedDemoImage, get_vision_provider
 
-from .forms import GradeForm, ScanUploadForm, SearchForm
+from .forms import GradeForm, RemoveCopiesForm, ScanUploadForm, SearchForm
 from .grades import UNGRADED, grade_label
 from .models import CollectionEntry
 from .selection import (
@@ -29,7 +30,7 @@ from .selection import (
     read_scan_token,
     read_selection_token,
 )
-from .services import add_confirmed_copy
+from .services import NotEnoughFreeCopies, add_confirmed_copy, remove_copies
 
 EXPIRED_MESSAGE = (
     "That selection has expired. Search again and pick the printing. Nothing was added."
@@ -197,6 +198,50 @@ def scan_results(request):
                 {"card": card, "token": make_selection_token(request.user, card)} for card in cards
             ]
     return render(request, "collection/scan_results.html", context)
+
+
+@login_required
+@require_http_methods(["POST"])
+def remove(request, pk):
+    # Another collector's entry, or one that doesn't exist, is a 404 either way,
+    # so the response never reveals what anyone else owns.
+    if not CollectionEntry.objects.filter(pk=pk, owner=request.user).exists():
+        raise Http404("No such entry in your collection.")
+    form = RemoveCopiesForm(request.POST)
+    if not form.is_valid():
+        for error in form.errors.get("count", []):
+            messages.error(request, f"{error} Nothing was removed.")
+        return redirect("collection:index")
+
+    count = form.cleaned_data["count"]
+    try:
+        entry, remaining = remove_copies(request.user, pk, count)
+    except CollectionEntry.DoesNotExist:
+        raise Http404("No such entry in your collection.") from None
+    except NotEnoughFreeCopies as refusal:
+        messages.error(request, _refusal_message(refusal))
+        return redirect("collection:index")
+
+    removed = f"Removed {_copies(count)} of {entry.variant.name} ({entry.grade_label})."
+    if remaining:
+        messages.success(request, f"{removed} You now have {remaining}.")
+    else:
+        messages.success(request, f"{removed} It's no longer in your collection.")
+    return redirect("collection:index")
+
+
+def _copies(count):
+    return f"{count} cop{'y' if count == 1 else 'ies'}"
+
+
+def _refusal_message(refusal):
+    entry = refusal.entry
+    free = refusal.free
+    return (
+        f"You can't remove {_copies(refusal.requested)} of {entry.variant.name} "
+        f"({entry.grade_label}). Only {free} {'is' if free == 1 else 'are'} free to remove. "
+        "Nothing was removed."
+    )
 
 
 def _back_to_search(request, message, query=""):

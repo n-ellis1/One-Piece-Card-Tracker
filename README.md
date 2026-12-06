@@ -2,7 +2,7 @@
 
 A Django web app where each collector keeps a private collection of exact One Piece Card Game printings and can trade one copy for one copy with other collectors.
 
-**Status:** Phases 1 to 3 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Prices, removing copies and trading come in later phases.
+**Status:** Phases 1 to 4 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade. Prices and trading come in later phases.
 
 ## Setup
 
@@ -55,13 +55,14 @@ uv run ruff format --check .
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
 ## Known limitations so far
 
 - Password reset by email is out of scope. An admin can reset a password in Django admin.
+- An entry's grade can't be edited in place. To record a graded card, remove one Ungraded copy and add it again at its grade.
 - The live TCG API client hasn't been checked against a real response yet. It is tested against a mocked one. Demo mode needs no key.
 - The Grok scanner client hasn't been run against the live service from the app yet. It is tested against mocked responses, and Phase 3 was verified in demo mode. A live check is pending, after a review of xAI's data retention terms.
 - Scanning covers English printings only. A non-English card is read, but its exact printing may not be in the catalog, and the app says so.

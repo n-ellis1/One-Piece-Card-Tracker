@@ -15,6 +15,13 @@
           {% include "collection/includes/card_summary.html" with card=entry.variant %}
           <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
           <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
+          <form method="post" action="{% url 'collection:remove' entry.pk %}" class="remove-form">
+            {% csrf_token %}
+            <label for="remove-count-{{ entry.pk }}">Copies to remove</label>
+            <input type="number" name="count" id="remove-count-{{ entry.pk }}" value="1" min="1"
+                   step="1" required inputmode="numeric">
+            <button type="submit" class="btn btn-small btn-secondary">Remove</button>
+          </form>
         </li>
       {% endfor %}
     </ul>
