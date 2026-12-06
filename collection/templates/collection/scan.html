@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Scan a card · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <h1>Scan a card</h1>
+  <p class="lede">Upload a photo of one card. The scan reads its card number, then you pick the exact printing and confirm it. Nothing is saved until you confirm. Or <a href="{% url 'collection:search' %}">search by name or number</a>.</p>
+
+  {% if setup_error %}
+    <div class="setup-message" role="alert">
+      <h2>Scanner setup needed</h2>
+      <p>{{ setup_error }}</p>
+    </div>
+  {% endif %}
+
+  {% if scan_error %}
+    <div class="notice" role="alert">
+      <p><strong>Scan not finished:</strong> {{ scan_error }}</p>
+      <p><a href="{% url 'collection:search' %}">Use manual search</a></p>
+    </div>
+  {% endif %}
+
+  <form method="post" action="{% url 'collection:scan' %}" enctype="multipart/form-data" class="paper-panel scan-form" data-scan-form>
+    {% csrf_token %}
+    {% include "includes/form_fields.html" %}
+    <button type="submit" class="btn">Scan photo</button>
+  </form>
+
+  {% if demo_mode %}
+    <section class="scan-samples" aria-labelledby="samples-heading">
+      <h2 id="samples-heading">Demo samples</h2>
+      <p class="aside">Demo mode recognizes only these self-made mock cards. Scan one here, or open its image, save it and upload it above.</p>
+      <ul class="sample-list">
+        {% for sample in samples %}
+          <li class="paper-panel sample">
+            <a href="{% static sample.image %}"><img src="{% static sample.image %}" alt="Demo sample: {{ sample.label }}" height="140"></a>
+            <div>
+              <p class="sample-label"><strong>{{ sample.label }}</strong></p>
+              <p class="help-text">{{ sample.description }}</p>
+              <form method="post" action="{% url 'collection:scan' %}" data-scan-form>
+                {% csrf_token %}
+                <input type="hidden" name="sample" value="{{ sample.key }}">
+                <button type="submit" class="btn btn-secondary">Scan this sample</button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <p class="scan-progress" role="status" aria-live="polite" data-scan-progress hidden>
+    Scanning your card… This can take up to 20 seconds. Please keep this page open.
+  </p>
+
+  <p><a href="{% url 'collection:index' %}">Back to My Collection</a></p>
+
+  <script>
+    // Progress state while the scan request runs (live reads took 8 to 16 seconds).
+    document.querySelectorAll("[data-scan-form]").forEach(function (form) {
+      form.addEventListener("submit", function () {
+        var progress = document.querySelector("[data-scan-progress]");
+        progress.hidden = false;
+        progress.scrollIntoView({ block: "center" });
+        document.querySelectorAll("[data-scan-form] button").forEach(function (button) {
+          button.disabled = true;
+        });
+      });
+    });
+  </script>
+{% endblock %}

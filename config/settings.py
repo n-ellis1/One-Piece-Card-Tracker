@@ -130,6 +130,12 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
 
+# Uploads: scan photos stay in memory and are discarded after the scan. The only
+# handler never writes a temporary file, whatever the upload's size (PRD scan flow).
+
+FILE_UPLOAD_HANDLERS = ["catalog.uploads.InMemoryOnlyUploadHandler"]
+
+
 # Email: printed to the console. Password reset by email is out of scope.
 
 MAILERS = {
@@ -144,3 +150,5 @@ MAILERS = {
 
 CATALOG_PROVIDER = os.environ.get("CATALOG_PROVIDER", "demo").strip().lower()
 TCGAPI_KEY = os.environ.get("TCGAPI_KEY", "").strip()
+VISION_PROVIDER = os.environ.get("VISION_PROVIDER", "demo").strip().lower()
+XAI_API_KEY = os.environ.get("XAI_API_KEY", "").strip()

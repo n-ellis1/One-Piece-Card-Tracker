@@ -1,41 +1,38 @@
-# Handoff: implement Phase 3 only (Scan Card: demo vision, then Grok)
+# Handoff: implement Phase 4 only (Remove copies and the grading swap)
 
-**Next session goal:** implement **Phase 3** of the approved plan, and nothing past it.
+**Next session goal:** implement **Phase 4** of the approved plan, and nothing past it.
 
 ## Read first
 
-- [plans/one-piece-card-tracker.md](plans/one-piece-card-tracker.md): the architectural decisions header and **Phase 3**. The status block records Phases 1 and 2 as complete.
-- [prd/one-piece-card-tracker.md](prd/one-piece-card-tracker.md): read it before changing behaviour (CLAUDE.md). The scan flow is under "Scan flow (Q5, Q11, LC-03 to LC-04a)".
+- [plans/one-piece-card-tracker.md](plans/one-piece-card-tracker.md): the architectural decisions header and **Phase 4**. The status block records Phases 1 to 3 as complete.
+- [prd/one-piece-card-tracker.md](prd/one-piece-card-tracker.md): read it before changing behaviour (CLAUDE.md). Phase 4 covers user stories 25–28 under "Grades and quantities", and the free-copy rule under "Availability and concurrency (Q1)".
 - [CLAUDE.md](CLAUDE.md): the workflow, the five checks, and the commit and push rules.
-- [PROMPTS.md](PROMPTS.md): the newest entry (2026-12-06, Phase 2).
-- [docs/verification/phase-02.md](docs/verification/phase-02.md): how Phase 2 was built and verified. Phase 3's notes go in `docs/verification/phase-03.md`.
-- [docs/research/live-provider-checks.md](docs/research/live-provider-checks.md): LC-03 to LC-04a, for Grok's structured-output schema, the "OP05-119 R2" code cleanup and the non-English reading.
+- [PROMPTS.md](PROMPTS.md): the newest entry (2026-12-06, Phase 3).
+- [docs/verification/phase-03.md](docs/verification/phase-03.md): how Phase 3 was built and verified. Phase 4's notes go in `docs/verification/phase-04.md`.
 
 ## Current state
 
-- **Phases 1 and 2 are complete,** committed and pushed. The user verified Phase 2 in the browser on 2026-12-06. 40 tests pass.
-- **What Phase 2 added:**
-  - **`catalog` app:** `CardVariant` (unique per provider and provider ID, with a demo flag). `catalog/providers.py` has the provider interface (`CatalogCard`, `get_catalog_provider()`, `ProviderNotConfigured`, `ProviderError`), `DemoCatalogProvider` and `TcgApiCatalogProvider` (standard library only). The demo catalog is in `catalog/demo_catalog.py`, with self-made SVG mock images in `static/catalog/demo/`. `catalog/images.py` decides when to show an image or the placeholder.
-  - **`collection` app:**
-    - `CollectionEntry` with three database rules: one entry per owner, printing and grade; a grade that matches the company; and a quantity of at least 0.
-    - `collection/grades.py` holds the companies and grades. Ungraded is `UNGRADED` with an empty grade.
-    - `GradeForm` has the cross-field check.
-    - `add_confirmed_copy` in `collection/services.py` saves the variant and adds a copy, in one atomic block.
-  - **Pages:** `/collection/add/search/` (manual search) and `/collection/add/confirm/` (grade picker, what you own, the quantity it will become, and Confirm, Back and Cancel). My Collection is a plain list for now.
-  - **Selection token** (`collection/selection.py`): a signed token carries the chosen candidate to the confirm step. It is tied to the collector and expires after 10 minutes. **Phase 3's scan candidates should reuse the same search results and confirm step,** so scanning and manual search follow the same rule (PRD story 21).
-  - **Settings:** `CATALOG_PROVIDER` (`demo` or `tcgapi`) and `TCGAPI_KEY`. A blank key, or one still set to the `.env.example` placeholder, shows the setup message.
-- **Not built yet:** vision providers and scanning (Phase 3), removing copies (Phase 4), prices and card detail (Phase 5), the Wanted Poster grid and total (Phase 6), and everything to do with trading.
+- **Phases 1 to 3 are complete,** committed and pushed. The user verified Phase 3 in the browser in demo mode on 2026-12-06. 78 tests pass.
+- **What Phase 3 added:**
+  - **Vision (`catalog/vision.py`):** `ScanReading`, `extract_card_codes()`, `DemoVisionProvider` (recognizes the bundled samples by SHA-256), `GrokVisionProvider` (`grok-4.3`, `store: false`, strict schema, standard library only) and `get_vision_provider()`. Settings: `VISION_PROVIDER` (`demo` or `grok`) and `XAI_API_KEY`.
+  - **Uploads (`catalog/uploads.py`):** JPEG, PNG and WebP up to 5 MB, decoded in full with **Pillow** (a new dependency). `InMemoryOnlyUploadHandler` is the only upload handler, so no upload is written to a temporary file.
+  - **Demo samples:** five PNG mock cards in `static/catalog/demo/scan/`, made by `scripts/make_demo_scan_samples.py`, and described in `catalog/demo_scans.py`. Regenerating them changes their bytes, which the demo scanner matches on.
+  - **Pages:** `/collection/add/scan/` and the new `/collection/add/scan/results/`, which reads a signed scan token (`collection/selection.py`). The candidate list is a shared include (`collection/includes/candidate_list.html`), and the confirm step's Back link returns a scan to its results.
+  - **Demo scans always search the demo catalog,** whatever `CATALOG_PROVIDER` says.
+- **Not built yet:** removing copies (Phase 4), prices and card detail (Phase 5), the Wanted Poster grid and total (Phase 6), and everything to do with trading.
 
-## How to work Phase 3
+## How to work Phase 4
 
 - `/implement` with the PRD and plan, and `/tdd` where it fits.
 - **The user's rule for TDD (2026-12-06):** after each failing test, stop and show the test, why it failed and what passing will prove, then wait for the user's review **before writing the fix**. Don't run straight through to green, even after the behaviors are approved.
-- Phase 3 will need a `VISION_PROVIDER` setting (`demo` or `grok`) that follows the same pattern as `CATALOG_PROVIDER`: explicit choice, a setup message when the key is missing, and no fallback to demo data.
-- Finish the phase the same way as Phases 1 and 2: the five checks, browser verification by the user, `docs/verification/phase-03.md`, a plan update, then one commit and push only after the user's go-ahead.
+- **The free-copy helper** is shared by later phases (listings, offers, acceptance). With no trades yet, free copies equal the quantity. Keep the check and the change it allows in one atomic block, as the plan's concurrency rules say.
+- Removing copies is a POST with CSRF protection, scoped to the owner. The entry is deleted when its quantity reaches 0.
+- Finish the phase the same way as before: the five checks, browser verification by the user, `docs/verification/phase-04.md`, a plan update, then one commit and push only after the user's go-ahead.
 
 ## Open items
 
-- **Live TCG API response format: unverified.** The client reads rows from the response's `data` key and has been tested only against a mocked response. The optional Phase 2 live check wasn't run. Confirm it in a live check and record the result in `docs/research/live-provider-checks.md` before relying on live data.
-- **Before any live Grok scan:** revisit xAI's retention and training terms (PRD open decision 3). The plan's "When to revisit open decisions" table still applies.
+- **Live Grok check: pending.** The client has only been tested against mocked responses, and Phase 3 was verified in demo mode. Before any live scan, revisit xAI's retention and training terms (PRD open decision 3), then record the scan in `docs/research/live-provider-checks.md`.
+- **Live TCG API response format: unverified.** The client reads rows from the response's `data` key and has been tested only against a mocked response. Confirm it in a live check before relying on live data.
 - **Live image permissions:** placeholders stay until the final review.
-- **Windows encoding:** piping non-ASCII text (such as an en dash) into `uv run python -` through a heredoc garbles it. Use the Edit tool, or run Python with `PYTHONUTF8=1` from a script file.
+- **Windows encoding and line endings:** piping non-ASCII text into `uv run python -` through a heredoc garbles it. In Phase 3, a Python heredoc that rewrote `collection/tests.py` also turned escape sequences into raw bytes and changed every line ending. Use the Edit tool, or run Python from a script file and write bytes.
+- **`ruff check --fix`** removes imports that aren't used yet. Run it after the code that uses them is in place.

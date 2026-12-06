@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Scan results · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <h1>Scan results</h1>
+  <p class="lede">Pick the exact printing that matches your card. Nothing is saved until you confirm it.</p>
+
+  {% if scan.demo %}
+    <p class="demo-label">Demo scan: a sample reading from a mock card, not a real AI scan.</p>
+  {% endif %}
+
+  {% if not scan.english %}
+    <div class="notice english-only" role="alert">
+      <p><strong>Only English printings are covered.</strong> The scan read this card as {{ scan.language }}. This app's catalog lists English printings only, so your exact card may not be listed.</p>
+      <p><a class="btn btn-secondary" href="{% url 'collection:search' %}">Search manually for an English printing</a></p>
+    </div>
+  {% endif %}
+
+  {% if setup_error %}
+    <div class="setup-message" role="alert">
+      <h2>Catalog setup needed</h2>
+      <p>{{ setup_error }}</p>
+    </div>
+  {% endif %}
+
+  {% if provider_error %}
+    <p class="notice" role="alert"><strong>Error:</strong> {{ provider_error }} Try again later, or use manual search.</p>
+  {% endif %}
+
+  {% if codes|length > 1 %}
+    <section class="paper-panel code-choice" aria-labelledby="choice-heading">
+      <h2 id="choice-heading">The scan found more than one card number</h2>
+      <p>Choose the number to search. The app won't pick one for you.</p>
+      <ul class="code-list">
+        {% for option in codes %}
+          <li>
+            <a class="btn{% if option != code %} btn-secondary{% endif %}" href="{% url 'collection:scan_results' %}?s={{ scan_token|urlencode }}&amp;code={{ option|urlencode }}"{% if option == code %} aria-current="true"{% endif %}>Search {{ option }}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if results is not None %}
+    <section class="results" aria-labelledby="results-heading">
+      <h2 id="results-heading">
+        {% if not scan.english %}English printings: {% endif %}{{ results|length }} printing{{ results|length|pluralize }} found for {{ code }}
+      </h2>
+      {% if not scan.english %}
+        <p class="notice english-label"><strong>These are English printings,</strong> not the {{ scan.language }} card you scanned. Add one only if you own that English printing.</p>
+      {% endif %}
+      {% if provider_label %}<p class="aside">Source: {{ provider_label }}. English printings only. Every printing with this number is listed.</p>{% endif %}
+      {% if results %}
+        {% include "collection/includes/candidate_list.html" with query=code scan_code=code %}
+      {% else %}
+        <p class="notice">No printings matched {{ code }}. Your card may not be in the catalog. <a href="{% url 'collection:search' %}">Search by name instead</a>.</p>
+      {% endif %}
+      <p class="aside">Don't see your printing? <a href="{% url 'collection:search' %}">Use manual search</a>.</p>
+    </section>
+  {% endif %}
+
+  <p><a href="{% url 'collection:scan' %}">Scan another card</a> · <a href="{% url 'collection:index' %}">Back to My Collection</a></p>
+{% endblock %}

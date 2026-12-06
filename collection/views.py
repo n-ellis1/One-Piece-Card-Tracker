@@ -6,21 +6,27 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from catalog import demo_scans
 from catalog.models import CardVariant
 from catalog.providers import (
     PROVIDER_LABELS,
+    DemoCatalogProvider,
     ProviderError,
     ProviderNotConfigured,
     get_catalog_provider,
 )
+from catalog.uploads import inspect_image
+from catalog.vision import UnrecognizedDemoImage, get_vision_provider
 
-from .forms import GradeForm, SearchForm
+from .forms import GradeForm, ScanUploadForm, SearchForm
 from .grades import UNGRADED, grade_label
 from .models import CollectionEntry
 from .selection import (
     SelectionExpired,
     SelectionInvalid,
+    make_scan_token,
     make_selection_token,
+    read_scan_token,
     read_selection_token,
 )
 from .services import add_confirmed_copy
@@ -63,6 +69,134 @@ def search(request):
         except ProviderNotConfigured as error:
             context["setup_error"] = str(error)
     return render(request, "collection/search.html", context)
+
+
+UNRECOGNIZED_DEMO_MESSAGE = (
+    "Demo mode only recognizes the sample cards on this page. Try a sample, or use "
+    "manual search to find your card."
+)
+NO_CODE_MESSAGE = (
+    "The scan couldn't find a card number in that photo. Search by the card's name or "
+    "number instead. Nothing was added."
+)
+SCAN_EXPIRED_MESSAGE = "That scan has expired. Scan the card again. Nothing was added."
+SCAN_INVALID_MESSAGE = "That scan result isn't valid. Scan the card again. Nothing was added."
+
+
+def _scan_page(request, form=None, status=200, **extra):
+    context = {
+        "form": form or ScanUploadForm(),
+        "samples": demo_scans.SAMPLES,
+        "setup_error": None,
+        "demo_mode": False,
+    }
+    try:
+        provider = get_vision_provider()
+    except ProviderNotConfigured as error:
+        context["setup_error"] = str(error)
+    else:
+        context["demo_mode"] = provider.name == "demo"
+    context.update(extra)
+    return render(request, "collection/scan.html", context, status=status)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def scan(request):
+    if request.method == "GET":
+        return _scan_page(request)
+
+    form = ScanUploadForm(request.POST, request.FILES)
+    sample = demo_scans.SAMPLES_BY_KEY.get(request.POST.get("sample", ""))
+    if sample is not None:
+        # A sample goes through the same checks and provider as an upload.
+        image = inspect_image(demo_scans.sample_bytes(sample))
+    elif form.is_valid():
+        image = form.cleaned_data["photo"]
+    else:
+        return _scan_page(request, form)
+
+    try:
+        provider = get_vision_provider()
+        reading = provider.read(image)
+    except ProviderNotConfigured as error:
+        return _scan_page(request, setup_error=str(error))
+    except UnrecognizedDemoImage:
+        return _scan_page(request, scan_error=UNRECOGNIZED_DEMO_MESSAGE)
+    except ProviderError as error:
+        return _scan_page(request, scan_error=f"{error} Try again, or use manual search.")
+    finally:
+        # The photo is discarded as soon as it has been read.
+        image = None
+
+    return _route_scan(request, reading)
+
+
+def _route_scan(request, reading):
+    """Send the collector on from a reading, using its card codes only.
+
+    No code (or an unreadable card) goes to manual search. Otherwise the results
+    page searches the one code, or asks the collector to choose between several.
+    Hints never decide anything here.
+    """
+    codes = reading.codes
+    if not codes:
+        messages.info(request, NO_CODE_MESSAGE)
+        return redirect("collection:search")
+    params = {"s": make_scan_token(request.user, reading)}
+    if len(codes) == 1:
+        params["code"] = codes[0]
+    return redirect(f"{reverse('collection:scan_results')}?{urlencode(params)}")
+
+
+def _scan_catalog(scan_data):
+    """Demo scans always search the demo catalog, whatever CATALOG_PROVIDER says."""
+    if scan_data["demo"]:
+        return DemoCatalogProvider()
+    return get_catalog_provider()
+
+
+@login_required
+def scan_results(request):
+    token = request.GET.get("s", "")
+    try:
+        scan_data = read_scan_token(request.user, token)
+    except SelectionExpired:
+        messages.error(request, SCAN_EXPIRED_MESSAGE)
+        return redirect("collection:scan")
+    except SelectionInvalid:
+        messages.error(request, SCAN_INVALID_MESSAGE)
+        return redirect("collection:scan")
+
+    codes = scan_data["codes"]
+    code = request.GET.get("code", "")
+    if code not in codes:
+        code = codes[0] if len(codes) == 1 else ""
+
+    context = {
+        "scan": scan_data,
+        "scan_token": token,
+        "codes": codes,
+        "code": code,
+        "results": None,
+        "setup_error": None,
+        "provider_error": None,
+    }
+    if code:
+        try:
+            catalog = _scan_catalog(scan_data)
+            cards = catalog.search(code)
+        except ProviderNotConfigured as error:
+            context["setup_error"] = str(error)
+        except ProviderError as error:
+            context["provider_error"] = str(error)
+        else:
+            # Every row for the code is shown. Scan hints never filter or hide a candidate.
+            context["provider_label"] = PROVIDER_LABELS.get(catalog.name, catalog.name)
+            context["results"] = [
+                {"card": card, "token": make_selection_token(request.user, card)} for card in cards
+            ]
+    return render(request, "collection/scan_results.html", context)
 
 
 def _back_to_search(request, message, query=""):
@@ -119,6 +253,15 @@ def confirm(request):
             "after": current + 1,
         }
 
+    # Back returns to wherever the printing was chosen: scan results or manual search.
+    scan_token = data.get("s", "")
+    scan_code = data.get("code", "")
+    if scan_token:
+        back_params = {"s": scan_token, "code": scan_code}
+        back_url = f"{reverse('collection:scan_results')}?{urlencode(back_params)}"
+    else:
+        back_url = reverse("collection:search") + (f"?{urlencode({'q': query})}" if query else "")
+
     return render(
         request,
         "collection/confirm.html",
@@ -126,6 +269,9 @@ def confirm(request):
             "card": card,
             "token": data.get("t"),
             "query": query,
+            "scan_token": scan_token,
+            "scan_code": scan_code,
+            "back_url": back_url,
             "form": form,
             "owned": owned,
             "projection": projection,

@@ -1,0 +1,2 @@
+{# Carries a scan's token and chosen code through the confirm step, so Back returns to the scan results. #}
+{% if scan_token %}<input type="hidden" name="s" value="{{ scan_token }}"><input type="hidden" name="code" value="{{ scan_code }}">{% endif %}

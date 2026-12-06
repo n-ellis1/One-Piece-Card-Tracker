@@ -5,7 +5,8 @@
 - **Status:** The 12-phase plan was approved by the user on 2026-12-03.
   - **Phase 1: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-01.md](../docs/verification/phase-01.md).
   - **Phase 2: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-02.md](../docs/verification/phase-02.md).
-  - **Next: Phase 3.**
+  - **Phase 3: complete** (2026-12-06). The user verified it in the browser in demo mode. The optional live Grok check is pending. See [docs/verification/phase-03.md](../docs/verification/phase-03.md).
+  - **Next: Phase 4.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -56,7 +57,7 @@ Durable decisions that apply across all phases:
 - **URLs** use integer pks and app namespaces:
   - `/accounts/signup/`, `/accounts/login/`, `/accounts/logout/`
   - `/collection/`, `/collection/<pk>/`
-  - `/collection/add/search/`, `/collection/add/scan/`, `/collection/add/confirm/`
+  - `/collection/add/search/`, `/collection/add/scan/`, `/collection/add/scan/results/` (added in Phase 3), `/collection/add/confirm/`
   - `/listings/`, `/listings/<pk>/`
   - `/trades/<pk>/`
   - Every state change is a POST with CSRF protection.
@@ -179,30 +180,38 @@ The vision provider interface, with a demo provider that recognizes the bundled 
 - An image outside the demo set suggests the samples or manual search.
 - Demo scan results are labelled.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-03.md](../docs/verification/phase-03.md).
+
+- **Formats:** JPEG, PNG and WebP, because WebP worked in the live photo test (LC-04). **Pillow** (new dependency) decodes each upload in full, so a truncated image with a valid signature is refused. The size is checked before decoding.
+- **In memory only:** `catalog.uploads.InMemoryOnlyUploadHandler` is the only upload handler, so no upload becomes a temporary file.
+- **New URL:** `/collection/add/scan/results/` shows a scan's candidates or the choice between codes. It reads a signed scan token tied to the collector that expires after 10 minutes and never holds the photo.
+- **Demo scans always search the demo catalog,** even when the live catalog is configured (user request). Non-English scans label their candidates as English printings (user request).
+- **Still unverified:** the live Grok request. The client has only been tested against mocked responses, and the optional live check wasn't run.
+
 ### Automated checks
 
-- [ ] Code extraction from the reading:
-  - [ ] "OP05-119 R2" gives OP05-119.
-  - [ ] Two codes leads to the choice step.
-  - [ ] No code leads to manual search.
-- [ ] Rarity, colour and parallel hints never remove a candidate.
-- [ ] Upload validation:
-  - [ ] A file that isn't an image is rejected.
-  - [ ] A file over 5 MB is rejected.
-  - [ ] A file with the wrong extension is identified by its content.
-- [ ] Nothing from the photo is written to disk, the database or the logs.
-- [ ] A non-English reading shows the English-only message.
-- [ ] An unknown image in demo mode shows the "try a sample or use manual search" message.
-- [ ] Demo scan results carry the demo label.
-- [ ] The Grok client maps a mocked structured response. No real HTTP call is made.
+- [x] Code extraction from the reading:
+  - [x] "OP05-119 R2" gives OP05-119.
+  - [x] Two codes leads to the choice step.
+  - [x] No code leads to manual search.
+- [x] Rarity, colour and parallel hints never remove a candidate.
+- [x] Upload validation:
+  - [x] A file that isn't an image is rejected.
+  - [x] A file over 5 MB is rejected.
+  - [x] A file with the wrong extension is identified by its content.
+- [x] Nothing from the photo is written to disk, the database or the logs.
+- [x] A non-English reading shows the English-only message.
+- [x] An unknown image in demo mode shows the "try a sample or use manual search" message.
+- [x] Demo scan results carry the demo label.
+- [x] The Grok client maps a mocked structured response. No real HTTP call is made.
 
 ### Browser verification
 
-- [ ] Scan the regular OP99-001 sample. Check that both printings appear, then confirm the regular one.
-- [ ] Scan the multi-code sample and choose a code. Scan the no-code sample and check that it goes to manual search. Scan the non-English sample and check the English-only message.
-- [ ] Upload an image that isn't in the demo set, then a file that isn't an image, then one over 5 MB. Check each message.
-- [ ] Check that the progress state shows while a scan runs.
-- [ ] **Revisit before the optional live Grok check:** xAI's retention and training terms (PRD open decision 3). Record any live scan in the live provider notes.
+- [x] Scan the regular OP99-001 sample. Check that both printings appear, then confirm the regular one.
+- [x] Scan the multi-code sample and choose a code. Scan the no-code sample and check that it goes to manual search. Scan the non-English sample and check the English-only message.
+- [x] Upload an image that isn't in the demo set, then a file that isn't an image, then one over 5 MB. Check each message.
+- [x] Check that the progress state shows while a scan runs.
+- [ ] **Revisit before the optional live Grok check:** xAI's retention and training terms (PRD open decision 3). Record any live scan in the live provider notes. **Pending:** no live Grok check was run, because Phase 3 was verified in demo mode.
 
 ---
 
@@ -500,7 +509,7 @@ The README gets the setup steps, the exact commands, demo mode, the demo logins,
 |---|---|---|
 | 1. Grading companies and half grades | PSA, BGS, CGC, Other, grades 1–10 in half steps, plus Ungraded (approved 2026-12-03) | Only if the list needs to change. It is kept in one place. |
 | 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | Before the final review (Phase 12), or earlier if the user wants live art |
-| 3. Provider retention: xAI | Grok client built and mocked. Demo mode in all checks. | Before any live Grok scan (Phase 3) |
+| 3. Provider retention: xAI | Grok client built and mocked. Demo mode in all checks. The optional live check is pending. | Before any live Grok scan (built in Phase 3, not run yet) |
 | 3. Provider retention: TCG API | TCG API client built and mocked. Demo mode in all checks. | Before relying on live TCG API data (Phases 2 and 5), and when writing the known limitations (Phase 12) |
 
 Unverified provider assumptions from the PRD, such as the 90% scan target, ID stability across days and single-variant refresh cost, don't block any phase. They are checked live and recorded in `docs/research/live-provider-checks.md`.

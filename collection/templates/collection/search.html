@@ -4,7 +4,7 @@
 
 {% block content %}
   <h1>Add a card</h1>
-  <p class="lede">Search the catalog by card name or number, then pick the exact printing. Nothing is saved until you confirm it.</p>
+  <p class="lede">Search the catalog by card name or number, then pick the exact printing. Nothing is saved until you confirm it. Or <a href="{% url 'collection:scan' %}">scan a card photo</a>.</p>
 
   {% if setup_error %}
     <div class="setup-message" role="alert">
@@ -29,18 +29,7 @@
       </h2>
       {% if provider_label %}<p class="aside">Source: {{ provider_label }}. English printings only.</p>{% endif %}
       {% if results %}
-        <ul class="candidate-list">
-          {% for result in results %}
-            <li class="paper-panel candidate">
-              {% include "collection/includes/card_summary.html" with card=result.card %}
-              <form method="get" action="{% url 'collection:confirm' %}">
-                <input type="hidden" name="t" value="{{ result.token }}">
-                <input type="hidden" name="q" value="{{ form.cleaned_data.q }}">
-                <button type="submit" class="btn">Select this printing</button>
-              </form>
-            </li>
-          {% endfor %}
-        </ul>
+        {% include "collection/includes/candidate_list.html" with query=form.cleaned_data.q %}
       {% else %}
         <p class="notice">No printings matched. Check the spelling, or try the card number (for example OP99-001).</p>
       {% endif %}

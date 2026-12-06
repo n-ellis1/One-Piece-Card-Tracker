@@ -1,0 +1,14 @@
+{# Candidate printings, shared by manual search and Scan Card. Select opens the same confirm step. #}
+<ul class="candidate-list">
+  {% for result in results %}
+    <li class="paper-panel candidate">
+      {% include "collection/includes/card_summary.html" with card=result.card %}
+      <form method="get" action="{% url 'collection:confirm' %}">
+        <input type="hidden" name="t" value="{{ result.token }}">
+        <input type="hidden" name="q" value="{{ query }}">
+        {% include "collection/includes/scan_fields.html" %}
+        <button type="submit" class="btn">Select this printing</button>
+      </form>
+    </li>
+  {% endfor %}
+</ul>

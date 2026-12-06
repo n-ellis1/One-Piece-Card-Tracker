@@ -219,3 +219,19 @@ a.btn { text-decoration: none; display: inline-block; }
   padding: 12px 16px; margin-bottom: 16px;
 }
 .message-success { border-left-color: var(--tan-dark); }
+
+/* Phase 3: Scan Card */
+.scan-form { margin-bottom: 24px; max-width: 560px; }
+.sample-list { list-style: none; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.sample { display: flex; gap: 16px; align-items: flex-start; padding: 16px; }
+.sample img { display: block; border-radius: 4px; height: 140px; width: auto; }
+.sample-label { margin: 0 0 4px; }
+.scan-progress {
+  position: sticky; bottom: 16px; font-weight: bold; background: var(--white);
+  border: 3px solid var(--red); padding: 12px 16px;
+}
+.code-choice { margin-bottom: 24px; max-width: 720px; }
+.code-list { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.english-only { margin-bottom: 16px; }
+.english-label { border-left-color: var(--red-dark); }
+.btn:disabled { opacity: .6; cursor: wait; }

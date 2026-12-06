@@ -28,6 +28,47 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 3: Scan Card (demo vision, Grok client, upload checks)
+
+### Transcript
+
+**Gap:** the verbatim transcript of this session is not recorded here. While Claude was writing a word-for-word entry, the response was stopped by a safety classifier and the write did not finish. This entry is a summary of the visible work, written in a later session, and it is not a copy of the conversation. To get the full text, export the Phase 3 session before it is lost.
+
+**Privacy:** no API keys, real card photos or private messages appeared in the session. The real Grok and TCG API clients were never called; every test mocks them. The browser test files were generated in Claude's scratchpad and not committed.
+
+**What the user asked for, in order (summarized):**
+
+1. `/implement` Phase 3: upload a photo, see the matching cards, choose the exact printing before anything is saved, reuse Phase 2's results and confirm step, verify in demo mode, keep live provider checks separate. Pause at each failing TDD test, run the five checks, and wait for approval before completing, committing or pushing.
+2. Approved the three TDD behaviors. For non-English scans, show the English-only message, offer manual search, and clearly label any candidates as English printings. Asked that WebP be accepted, since it worked in the live photo test (the form and error message must name the formats), and that demo scans use the demo catalog even when the live catalog is configured. Start with card-code extraction.
+3. Approved the extraction fix: keep distinct codes in order, list repeats once. Then upload validation, pausing at its RED.
+4. Approved the formats and 5 MB limit. Asked for small valid test images, a truncated image with a valid signature that must be refused, the misleading name and label cases kept, and the size boundary tested separately.
+5. Approved the upload fix: check the size before decoding, use Pillow to verify the format and decode, pass the original bytes with the detected MIME type, and show the damaged-image message without a vision call. Then scan routing, pausing at its RED.
+6. Approved the routing fix: keep all printings for the selected code whatever Grok's hints say, and save nothing until Confirm. Finish the remaining tests, run the five checks, and give the browser steps.
+7. Reported "Phase 3 looks good in my browser checks". Asked for the verification notes, plan, README, PROMPTS.md and HANDOFF.md to be updated, the live Grok check kept pending (demo mode only), then commit and push and stop before Phase 4.
+8. In a later session (after switching model): asked Claude to finish the wrap-up from the working tree, check PROMPTS.md before adding anything, note the gap, review the untracked `scripts/` and `static/catalog/demo/scan/` folders, stage only Phase 3 files, scan the staged changes for secrets, then commit and push.
+
+**What Claude did (summarized):** presented the design and three TDD candidates; stopped at each RED with the failing test, why it failed and what passing would prove; wrote each fix only after approval; added Pillow after a probe showed a half-cut PNG or JPEG still opens until it is decoded; built the vision interface, the five demo samples, the scan and results pages, and the signed scan token; kept uploads in memory with a custom upload handler; and checked that the temp-file test fails without that handler.
+
+### Summary
+- **Outcome:**
+  - **Phase 3 built and verified in demo mode** by the user ("Phase 3 looks good in my browser checks"). All five checks passed with 78 tests (40 before the phase).
+  - **Vision:** `catalog/vision.py` has `ScanReading`, card-code extraction, a demo provider that recognizes five self-made sample cards by their bytes, a Grok `grok-4.3` client (stateless, strict schema, mocked in tests only), and `get_vision_provider()` driven by `VISION_PROVIDER` and `XAI_API_KEY`.
+  - **Uploads:** JPEG, PNG and WebP up to 5 MB, decoded in full with **Pillow** (new dependency), type taken from the content, and an upload handler that never writes a temporary file.
+  - **Pages:** `/collection/add/scan/` and the new **`/collection/add/scan/results/`**, which reads a signed scan token tied to the collector (10 minutes, never the photo). Candidates share one include with manual search and use the Phase 2 confirm step.
+  - **Docs:** `docs/verification/phase-03.md`, the plan, the README and `HANDOFF.md` are updated. The Phase 2 addendum that was waiting unstaged in this file is included in the same commit.
+  - **Live Grok check: pending.** It was not run; Phase 3 was verified in demo mode. xAI's retention terms are to be reviewed first.
+- **Deviations:**
+  - **WebP accepted** instead of narrowing to JPEG and PNG, at the user's prompt.
+  - **Pillow added** (a runtime dependency) to meet the user's request that truncated images be refused.
+  - **Candidates from non-English scans are labelled as English printings,** and demo scans always use the demo catalog (both user requests).
+  - **The pause rule held** for all three behaviors, and the upload RED was revised at the user's request before its fix.
+- **Sideways:**
+  - **A Python heredoc corrupted `collection/tests.py`:** it turned escape sequences into raw null bytes and rewrote every line ending. It was caught when the file failed to compile, restored from git, and redone with the Edit tool. The tip is in `HANDOFF.md`.
+  - **`ruff check --fix` removed an import** that was unused while the code was still a stub, which caused a `NameError` at the first routing run.
+  - **Several test-side repairs,** none an app bug: `assertRedirects` using up the flash message, a test-client `data` dict replacing the URL's query string, and HTML-escaped apostrophes in message checks.
+  - **The glare sample took three tries** before the card number was fully hidden.
+  - **The PROMPTS.md write was interrupted** by a safety classifier, which is why this entry has a gap note instead of a transcript.
+
 ## 2026-12-06 — /implement Phase 2: manual search, confirm and saved entries (demo catalog)
 
 ### Transcript
@@ -364,7 +405,46 @@ Now HANDOFF.md for Phase 3:
 
 Now the PROMPTS.md entry. I'll write it to a scratchpad file first, then insert it above the Phase 1 entry with a UTF-8-safe script.
 
-**Gap:** Claude wrote this entry before committing, so the rest of its reply to message 6 (the commit, the push and the final report) isn't included. Append it before running `/clear`.
+**Claude** (between tool calls):
+
+The log is in place and the older entries are untouched. Next I'll re-run the five checks, stage the Phase 2 files by name (leaving out `db.sqlite3` and `.env`, which are gitignored), and scan the staged changes for secrets.
+
+**Claude** (between tool calls):
+
+The scan found only variable names and fake test keys, with no real secrets. Nothing is left unstaged. Committing and pushing:
+
+**Claude:**
+
+Phase 2 is committed as `a464069` and pushed to `origin/main`. I re-ran the five checks just before committing, and they all passed with 40 tests. Stopping here as you asked.
+
+**What I updated:**
+- **`docs/verification/phase-02.md`:** you reported the overall result, so the notes record "Phase 2 passed my browser checks" next to the checklist I gave you. They don't claim you checked each step separately. They also cover the TDD cycles, your selection-token request and the five checks.
+- **Plan:** Phase 2 is marked complete and all its checkboxes are ticked, except the optional live TCG API check, which wasn't run. "Next: Phase 3" is set.
+- **README:** the status line now covers Phases 1 and 2. It links the Phase 2 notes and lists two new known limitations: the TCG API client is untested against a real response, and live images show a placeholder.
+- **`HANDOFF.md`:** points the next session at Phase 3 (Scan Card) and keeps your rule to pause after each failing test. It says scanning should reuse Phase 2's search results and confirm step. It also notes the Windows encoding problem with non-ASCII text that came up while I was making these updates.
+- **`PROMPTS.md`:** a new top entry for this session, with your messages and my replies word for word and a summary. The Phase 1 addendum that was waiting in the working tree went into this commit.
+- **The live TCG API response format** stays marked unverified in the plan, the verification notes, the README and `HANDOFF.md`. The client reads rows from a `data` key that no live check has recorded yet.
+
+**Before you run `/clear`:** the PROMPTS.md entry was written before the commit, so it ends with a gap note. It's missing the rest of my reply to your last message: the checks, the staging, the commit, the push and this report. Ask me to append it, and I'll leave that edit unstaged for the Phase 3 commit, as we did after Phase 1.
+
+**Results of the final checks, commit and push** (from the tool output, which isn't shown to the user):
+
+| Step | Result |
+|---|---|
+| `uv run python manage.py check` | No issues |
+| `uv run python manage.py makemigrations --check --dry-run` | No changes detected |
+| `uv run python manage.py test` | 40 tests, all pass |
+| `uv run ruff check .` | All checks passed |
+| `uv run ruff format --check .` | 53 files already formatted |
+| Secret scan of the staged diff | Only variable names (`TCGAPI_KEY`, `api_key`) and fake test keys (`test-key`, `real-looking-key`); no real secrets |
+| Commit | `a464069` "Phase 2: manual search, confirm and saved collection entries", 38 files |
+| Push | `688eaa5..a464069  main -> main` to `n-ellis1/One-Piece-Card-Tracker` |
+
+**7. User:**
+
+> Append the missing end of your Phase 2 reply to PROMPTS.md, including the final checks and commit and push results. Leave the edit unstaged for the Phase 3 commit.
+
+**Note:** this addendum was written after commit `a464069`, so it isn't part of the Phase 2 commit. It was left unstaged and goes in with the Phase 3 commit. Claude's short reply to message 7, confirming this edit, was written after it and isn't included.
 
 ### Summary
 - **Outcome:**

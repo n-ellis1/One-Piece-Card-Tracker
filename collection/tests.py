@@ -1,18 +1,37 @@
+import base64
+import io
+import logging
+import struct
 import time
+import zlib
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
+from PIL import Image
 
+from catalog import demo_scans
 from catalog.models import CardVariant
+from catalog.providers import ProviderError
+from catalog.uploads import MAX_SCAN_BYTES
+from catalog.vision import ScanReading
 
+from .forms import ScanUploadForm
 from .grades import UNGRADED
 from .models import CollectionEntry
 from .selection import SELECTION_MAX_AGE
-from .views import EXPIRED_MESSAGE, INVALID_MESSAGE
+from .views import (
+    EXPIRED_MESSAGE,
+    INVALID_MESSAGE,
+    NO_CODE_MESSAGE,
+    SCAN_EXPIRED_MESSAGE,
+    SCAN_INVALID_MESSAGE,
+)
 
 User = get_user_model()
 
@@ -442,3 +461,428 @@ class ProviderSetupMessageTests(TestCase):
     @override_settings(CATALOG_PROVIDER="demo")
     def test_demo_catalog_shows_no_setup_message(self):
         self.assertNotContains(self.client.get(reverse("collection:search")), "setup needed")
+
+
+def make_image(image_format):
+    """A small, valid 48×64 image in the given Pillow format, with varied pixels."""
+    image = Image.new("RGB", (48, 64))
+    image.putdata(
+        [((x * 5) % 256, (y * 4) % 256, (x * y) % 256) for y in range(64) for x in range(48)]
+    )
+    buffer = io.BytesIO()
+    image.save(buffer, image_format)
+    return buffer.getvalue()
+
+
+def png_of_exact_size(size):
+    """A valid PNG padded to exactly `size` bytes with a private ancillary chunk before IEND."""
+    png = make_image("PNG")
+    iend = png[-12:]
+    body = b"\x00" * (size - len(png) - 12)
+    padding = struct.pack(">I", len(body)) + b"paDg" + body
+    padding += struct.pack(">I", zlib.crc32(b"paDg" + body))
+    return png[:-12] + padding + iend
+
+
+def upload(name, content, content_type):
+    return ScanUploadForm(files={"photo": SimpleUploadedFile(name, content, content_type)})
+
+
+UNSUPPORTED_MESSAGE = "That file isn't a supported image. Upload a JPEG, PNG or WebP photo."
+DAMAGED_MESSAGE = (
+    "That image couldn't be read. It may be damaged or incomplete. "
+    "Upload a JPEG, PNG or WebP photo."
+)
+TOO_LARGE_MESSAGE = "That photo is larger than 5 MB. Upload a JPEG, PNG or WebP photo up to 5 MB."
+
+
+class ScanUploadValidationTests(SimpleTestCase):
+    def test_supported_images_are_identified_by_content_not_name_or_label(self):
+        png, jpeg, webp = make_image("PNG"), make_image("JPEG"), make_image("WEBP")
+        cases = [
+            ("card.png", png, "image/png", "image/png"),
+            ("card.jpeg", jpeg, "image/jpeg", "image/jpeg"),
+            ("card.webp", webp, "image/webp", "image/webp"),
+            # A PNG with a .jpg name and a JPEG label is still a PNG (LC-04's mislabelled file).
+            ("card.jpg", png, "image/jpeg", "image/png"),
+            ("photo", jpeg, "application/octet-stream", "image/jpeg"),
+            ("card.png", webp, "image/png", "image/webp"),
+        ]
+        for name, content, label, expected in cases:
+            with self.subTest(name=name, label=label):
+                form = upload(name, content, label)
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data["photo"].mime_type, expected)
+                self.assertEqual(form.cleaned_data["photo"].data, content)
+
+    def test_files_that_are_not_supported_images_are_refused_naming_the_formats(self):
+        cases = [
+            ("notes.txt", b"just some text", "text/plain"),
+            # Named and labelled as images, but the content isn't one.
+            ("card.png", b"%PDF-1.7 not an image", "image/png"),
+            # A real, valid image, but not a supported format.
+            ("card.jpg", make_image("GIF"), "image/jpeg"),
+        ]
+        for name, content, label in cases:
+            with self.subTest(name=name):
+                form = upload(name, content, label)
+                self.assertFalse(form.is_valid())
+                self.assertEqual(form.errors["photo"], [UNSUPPORTED_MESSAGE])
+
+    def test_a_truncated_image_with_a_valid_signature_is_refused(self):
+        cases = [("PNG", "card.png"), ("JPEG", "card.jpg"), ("WEBP", "card.webp")]
+        for image_format, name in cases:
+            with self.subTest(image_format=image_format):
+                whole = make_image(image_format)
+                # Cut through the pixel data: the signature and header are intact.
+                form = upload(name, whole[: len(whole) // 2], "image/png")
+                self.assertFalse(form.is_valid())
+                self.assertEqual(form.errors["photo"], [DAMAGED_MESSAGE])
+
+
+class ScanUploadSizeLimitTests(SimpleTestCase):
+    def test_a_valid_photo_of_exactly_5_mb_is_accepted(self):
+        at_limit = png_of_exact_size(MAX_SCAN_BYTES)
+        self.assertEqual(len(at_limit), 5 * 1024 * 1024)
+        form = upload("card.png", at_limit, "image/png")
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_a_valid_photo_one_byte_over_5_mb_is_refused(self):
+        over_limit = png_of_exact_size(MAX_SCAN_BYTES + 1)
+        form = upload("card.png", over_limit, "image/png")
+        self.assertFalse(form.is_valid())
+        self.assertEqual(form.errors["photo"], [TOO_LARGE_MESSAGE])
+
+
+class FakeVision:
+    """Stands in for the vision provider and returns a fixed reading. No external call."""
+
+    name = "demo"
+
+    def __init__(self, reading):
+        self.reading = reading
+
+    def read(self, image):
+        return self.reading
+
+
+class ScanRoutingTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_user(username="nami", password="x"))
+
+    def scan(self, reading):
+        photo = SimpleUploadedFile("card.png", make_image("PNG"), "image/png")
+        with mock.patch("collection.views.get_vision_provider", return_value=FakeVision(reading)):
+            return self.client.post(reverse("collection:scan"), {"photo": photo})
+
+    def candidate_names(self, response):
+        return sorted(result["card"].name for result in response.context["results"])
+
+    def test_one_code_lists_every_printing_with_that_number_whatever_the_hints_say(self):
+        # Hints that point the wrong way, none at all, and ones that point at the parallel.
+        hint_sets = [
+            {"rarity_mark": "R", "colors": ("Blue",), "parallel_hints": ()},
+            {"rarity_mark": None, "colors": (), "parallel_hints": ()},
+            {"rarity_mark": "SR", "colors": ("Red",), "parallel_hints": ("textured foil",)},
+        ]
+        for hints in hint_sets:
+            with self.subTest(**hints):
+                reading = ScanReading(
+                    readable=True,
+                    card_number="OP99-001 SR",
+                    name="Captain Redbeard",
+                    language="English",
+                    is_demo=True,
+                    **hints,
+                )
+                response = self.scan(reading)
+
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(response.url.startswith(reverse("collection:scan_results")))
+                page = self.client.get(response.url)
+                self.assertEqual(page.context["code"], "OP99-001")
+                self.assertEqual(
+                    self.candidate_names(page),
+                    ["Captain Redbeard", "Captain Redbeard (Parallel)"],
+                )
+                self.assertNotContains(page, "more than one card number")
+                # Each candidate opens the same confirm step as manual search.
+                for result in page.context["results"]:
+                    confirm = self.client.get(reverse("collection:confirm"), {"t": result["token"]})
+                    self.assertContains(confirm, "Confirm this printing")
+
+    def test_two_codes_ask_the_collector_to_choose_before_anything_is_searched(self):
+        reading = ScanReading(
+            readable=True,
+            card_number="OP99-002 / ST99-001",
+            language="English",
+            is_demo=True,
+        )
+        response = self.scan(reading)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith(reverse("collection:scan_results")))
+        page = self.client.get(response.url)
+        self.assertContains(page, "more than one card number")
+        self.assertIsNone(page.context["results"])  # no code picked for the collector
+        self.assertContains(page, "Search OP99-002")
+        self.assertContains(page, "Search ST99-001")
+
+        # Appended, because a data dict would replace the URL's query string (and the token).
+        chosen = self.client.get(f"{response.url}&code=ST99-001")
+        self.assertEqual(self.candidate_names(chosen), ["Shipwright Bram"])
+
+    def test_no_code_or_an_unreadable_card_goes_to_manual_search(self):
+        readings = [
+            ScanReading(readable=True, card_number=None, is_demo=True),
+            ScanReading(readable=True, card_number="SR", is_demo=True),
+            # An unreadable card isn't searched, even if a code came back.
+            ScanReading(readable=False, card_number="OP99-001", is_demo=True),
+        ]
+        for reading in readings:
+            with self.subTest(readable=reading.readable, card_number=reading.card_number):
+                response = self.scan(reading)
+
+                # Don't let assertRedirects fetch the page: that would use up the message.
+                self.assertRedirects(
+                    response, reverse("collection:search"), fetch_redirect_response=False
+                )
+                page = self.client.get(response.url)
+                self.assertIn(NO_CODE_MESSAGE, message_texts(page))
+
+    def test_scanning_writes_nothing_to_the_database(self):
+        self.scan(ScanReading(readable=True, card_number="OP99-001", is_demo=True))
+        self.assertEqual(CardVariant.objects.count(), 0)
+        self.assertEqual(CollectionEntry.objects.count(), 0)
+
+
+class ScanPageTests(TestCase):
+    """The scan page in demo mode, using the real demo vision provider and samples."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="usopp", password="x")
+        self.client.force_login(self.user)
+
+    def scan_sample(self, key):
+        return self.client.post(reverse("collection:scan"), {"sample": key}, follow=True)
+
+    def test_scan_pages_require_sign_in(self):
+        self.client.logout()
+        for name in ["collection:scan", "collection:scan_results"]:
+            with self.subTest(name=name):
+                url = reverse(name)
+                self.assertRedirects(self.client.get(url), f"/accounts/login/?next={url}")
+        self.assertEqual(self.client.post(reverse("collection:scan")).status_code, 302)
+
+    def test_page_names_the_formats_and_limit_and_offers_the_samples(self):
+        response = self.client.get(reverse("collection:scan"))
+        self.assertContains(response, "JPEG, PNG or WebP, up to 5 MB")
+        self.assertContains(response, 'accept="image/jpeg,image/png,image/webp"')
+        self.assertContains(response, 'enctype="multipart/form-data"')
+        for sample in demo_scans.SAMPLES:
+            self.assertContains(response, f'value="{sample["key"]}"')
+        # The progress state is on the page, hidden until a scan is submitted.
+        self.assertContains(response, "data-scan-progress hidden")
+        self.assertContains(response, "Scanning your card")
+
+    def test_regular_sample_lists_both_printings_labelled_as_a_demo_scan(self):
+        response = self.scan_sample("op99-001-regular")
+        names = [result["card"].name for result in response.context["results"]]
+        self.assertEqual(sorted(names), ["Captain Redbeard", "Captain Redbeard (Parallel)"])
+        self.assertContains(response, "Demo scan: a sample reading from a mock card")
+        self.assertContains(response, "Demo card: sample data, not a real printing.")
+        self.assertNotContains(response, "Only English printings are covered")
+
+    def test_two_code_sample_asks_which_code_to_search(self):
+        response = self.scan_sample("two-codes")
+        self.assertContains(response, "more than one card number")
+        self.assertIsNone(response.context["results"])
+
+    def test_glare_sample_goes_to_manual_search(self):
+        response = self.scan_sample("glare")
+        self.assertEqual(response.resolver_match.view_name, "collection:search")
+        self.assertIn(NO_CODE_MESSAGE, message_texts(response))
+
+    def test_non_english_sample_explains_the_scope_and_labels_candidates_as_english(self):
+        response = self.scan_sample("non-english")
+        self.assertContains(response, "Only English printings are covered.")
+        self.assertContains(response, "The scan read this card as Japanese.")
+        self.assertContains(response, "Search manually for an English printing")
+        self.assertContains(response, "English printings: 2 printings found for OP99-003")
+        self.assertContains(response, "These are English printings,</strong> not the Japanese")
+        names = sorted(result["card"].name for result in response.context["results"])
+        self.assertEqual(names, ["Swordsman Kaito", "Swordsman Kaito (Reprint)"])
+
+    def test_uploading_a_sample_file_works_like_choosing_it(self):
+        sample = demo_scans.SAMPLES_BY_KEY["op99-001-parallel"]
+        photo = SimpleUploadedFile("my-photo.jpg", demo_scans.sample_bytes(sample), "image/jpeg")
+        response = self.client.post(reverse("collection:scan"), {"photo": photo}, follow=True)
+        self.assertEqual(len(response.context["results"]), 2)
+
+    def test_an_image_outside_the_demo_set_suggests_a_sample_or_manual_search(self):
+        photo = SimpleUploadedFile("card.png", make_image("PNG"), "image/png")
+        response = self.client.post(reverse("collection:scan"), {"photo": photo})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "Demo mode only recognizes the sample cards on this page. Try a sample, or use "
+            "manual search to find your card.",
+        )
+        self.assertContains(response, "Use manual search")
+
+    def test_a_bad_upload_shows_its_message_and_never_calls_the_vision_provider(self):
+        whole = make_image("PNG")
+        cases = [
+            (SimpleUploadedFile("notes.txt", b"hello", "text/plain"), UNSUPPORTED_MESSAGE),
+            (
+                SimpleUploadedFile("card.png", whole[: len(whole) // 2], "image/png"),
+                DAMAGED_MESSAGE,
+            ),
+        ]
+        for photo, message in cases:
+            with self.subTest(message=message):
+                with mock.patch("collection.views.get_vision_provider") as get_provider:
+                    response = self.client.post(reverse("collection:scan"), {"photo": photo})
+                get_provider.return_value.read.assert_not_called()
+                self.assertContains(response, escape(message))  # the page escapes apostrophes
+
+    @override_settings(VISION_PROVIDER="demo", CATALOG_PROVIDER="tcgapi", TCGAPI_KEY="real-key")
+    def test_demo_scans_search_the_demo_catalog_even_when_the_live_catalog_is_set(self):
+        with mock.patch("catalog.providers.urllib.request.urlopen") as urlopen:
+            response = self.scan_sample("op99-001-regular")
+        urlopen.assert_not_called()
+        self.assertEqual(len(response.context["results"]), 2)
+        self.assertTrue(all(result["card"].is_demo for result in response.context["results"]))
+
+    @override_settings(CATALOG_PROVIDER="tcgapi", TCGAPI_KEY="")
+    def test_a_real_scan_uses_the_configured_catalog_and_never_falls_back_to_demo(self):
+        reading = ScanReading(readable=True, card_number="OP99-001", language="English")
+        with mock.patch("collection.views.get_vision_provider", return_value=FakeVision(reading)):
+            photo = SimpleUploadedFile("card.png", make_image("PNG"), "image/png")
+            response = self.client.post(reverse("collection:scan"), {"photo": photo}, follow=True)
+        self.assertContains(response, "Catalog setup needed")
+        self.assertNotContains(response, "Captain Redbeard")
+        self.assertNotContains(response, "Demo scan")
+
+    @override_settings(VISION_PROVIDER="grok", XAI_API_KEY="")
+    def test_grok_without_a_key_shows_the_setup_message_and_no_demo_samples(self):
+        response = self.client.get(reverse("collection:scan"))
+        self.assertContains(response, "Scanner setup needed")
+        self.assertContains(response, "XAI_API_KEY")
+        self.assertNotContains(response, "Demo samples")
+
+        response = self.client.post(reverse("collection:scan"), {"sample": "op99-001-regular"})
+        self.assertContains(response, "Scanner setup needed")
+        self.assertEqual(response.status_code, 200)
+
+    def test_an_expired_or_another_collectors_scan_goes_back_to_scan(self):
+        url = self.scan_sample("op99-001-regular").request["QUERY_STRING"]
+        results_url = f"{reverse('collection:scan_results')}?{url}"
+
+        with mock.patch("django.core.signing.time.time", return_value=time.time() + 11 * 60):
+            response = self.client.get(results_url, follow=True)
+        self.assertIn(SCAN_EXPIRED_MESSAGE, message_texts(response))
+
+        other = User.objects.create_user(username="zoro", password="x")
+        self.client.force_login(other)
+        response = self.client.get(results_url, follow=True)
+        self.assertIn(SCAN_INVALID_MESSAGE, message_texts(response))
+        self.assertEqual(response.resolver_match.view_name, "collection:scan")
+
+
+class ScanConfirmTests(TestCase):
+    """Scan candidates reuse the Phase 2 confirm step: only Confirm saves."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="franky", password="x")
+        self.client.force_login(self.user)
+        self.results = self.client.post(
+            reverse("collection:scan"), {"sample": "op99-001-regular"}, follow=True
+        )
+        self.results_url = (
+            f"{reverse('collection:scan_results')}?{self.results.request['QUERY_STRING']}"
+        )
+        self.regular = next(
+            result
+            for result in self.results.context["results"]
+            if result["card"].name == "Captain Redbeard"
+        )
+
+    def test_opening_confirm_from_a_scan_saves_nothing_and_back_returns_to_the_scan(self):
+        params = {"t": self.regular["token"], "s": self.results.context["scan_token"]}
+        params["code"] = "OP99-001"
+        confirm = self.client.get(reverse("collection:confirm"), params)
+        self.assertContains(confirm, "Confirm this printing")
+        self.assertEqual(confirm.context["back_url"], self.results_url)
+        # Changing the grade reloads the page but still saves nothing.
+        self.client.get(
+            reverse("collection:confirm"), params | {"grading_company": "PSA", "grade": "10"}
+        )
+        self.assertEqual(CardVariant.objects.count(), 0)
+        self.assertEqual(CollectionEntry.objects.count(), 0)
+        self.assertEqual(self.client.get(confirm.context["back_url"]).status_code, 200)
+
+    def test_confirm_saves_the_exact_printing_chosen_from_the_scan(self):
+        self.client.post(
+            reverse("collection:confirm"),
+            {"t": self.regular["token"], "grading_company": UNGRADED, "grade": ""},
+        )
+        entry = CollectionEntry.objects.get(owner=self.user)
+        self.assertEqual(entry.variant.name, "Captain Redbeard")
+        self.assertEqual(entry.variant.provider_id, "demo-op99-001")
+        self.assertTrue(entry.variant.is_demo)
+        self.assertEqual(entry.quantity, 1)
+
+
+class PhotoNeverStoredTests(TestCase):
+    """Photos stay in memory: no temporary file, no database row, nothing in the logs."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_user(username="brook", password="x"))
+
+    def test_large_uploads_never_become_temporary_files(self):
+        # Django's default handlers write anything over 2.5 MB to a temporary file.
+        for size in [MAX_SCAN_BYTES, MAX_SCAN_BYTES + 1, MAX_SCAN_BYTES * 2]:
+            with self.subTest(size=size):
+                photo = SimpleUploadedFile("card.png", png_of_exact_size(size), "image/png")
+                with mock.patch("django.core.files.temp.NamedTemporaryFile") as temp_file:
+                    response = self.client.post(reverse("collection:scan"), {"photo": photo})
+                temp_file.assert_not_called()
+                if size > MAX_SCAN_BYTES:
+                    self.assertContains(response, TOO_LARGE_MESSAGE)
+                else:
+                    self.assertContains(response, "Demo mode only recognizes")
+
+    def test_nothing_from_the_photo_reaches_the_logs_or_the_database(self):
+        image = make_image("PNG")
+        root = logging.getLogger()
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        old_level = root.level
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        try:
+            for vision in [None, FakeVision(ScanReading(readable=True, card_number="OP99-001"))]:
+                photo = SimpleUploadedFile("secret-photo.png", image, "image/png")
+                if vision is None:
+                    self.client.post(reverse("collection:scan"), {"photo": photo})
+                else:
+                    with mock.patch("collection.views.get_vision_provider", return_value=vision):
+                        self.client.post(reverse("collection:scan"), {"photo": photo})
+            # A scan service error is shown, not logged with the photo.
+            failing = mock.Mock(name="vision")
+            failing.read.side_effect = ProviderError("The scan service couldn't be reached.")
+            with mock.patch("collection.views.get_vision_provider", return_value=failing):
+                photo = SimpleUploadedFile("secret-photo.png", image, "image/png")
+                response = self.client.post(reverse("collection:scan"), {"photo": photo})
+            self.assertContains(response, escape("The scan service couldn't be reached."))
+        finally:
+            root.removeHandler(handler)
+            root.setLevel(old_level)
+
+        logged = stream.getvalue()
+        self.assertNotIn(base64.b64encode(image).decode()[:40], logged)
+        self.assertNotIn(image[16:48].hex(), logged)
+        self.assertNotIn("secret-photo", logged)
+        self.assertEqual(CardVariant.objects.count(), 0)
+        self.assertEqual(CollectionEntry.objects.count(), 0)

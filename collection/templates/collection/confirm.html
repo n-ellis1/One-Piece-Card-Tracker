@@ -13,6 +13,7 @@
     <form method="get" action="{% url 'collection:confirm' %}" class="grade-form">
       <input type="hidden" name="t" value="{{ token }}">
       <input type="hidden" name="q" value="{{ query }}">
+      {% include "collection/includes/scan_fields.html" %}
       {% include "includes/form_fields.html" %}
       <button type="submit" class="btn btn-secondary">Update grade</button>
     </form>
@@ -41,17 +42,18 @@
           {% csrf_token %}
           <input type="hidden" name="t" value="{{ token }}">
           <input type="hidden" name="q" value="{{ query }}">
+          {% include "collection/includes/scan_fields.html" %}
           <input type="hidden" name="grading_company" value="{{ projection.company }}">
           <input type="hidden" name="grade" value="{{ projection.grade }}">
           <button type="submit" class="btn">Confirm</button>
         </form>
-        <a class="btn btn-secondary" href="{% url 'collection:search' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Back to results</a>
+        <a class="btn btn-secondary" href="{{ back_url }}">Back to results</a>
         <a class="btn btn-secondary" href="{% url 'collection:index' %}">Cancel</a>
       </div>
     {% else %}
       <p class="notice">Fix the grade above, then choose <strong>Update grade</strong> to continue.</p>
       <div class="confirm-actions">
-        <a class="btn btn-secondary" href="{% url 'collection:search' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Back to results</a>
+        <a class="btn btn-secondary" href="{{ back_url }}">Back to results</a>
         <a class="btn btn-secondary" href="{% url 'collection:index' %}">Cancel</a>
       </div>
     {% endif %}

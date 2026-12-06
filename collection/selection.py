@@ -39,3 +39,36 @@ def read_selection_token(user, token):
         return CatalogCard.from_dict(data["card"])
     except (KeyError, TypeError):
         raise SelectionInvalid from None
+
+
+# The scan token carries what a scan found to the results page, so the results
+# can be reloaded or a code chosen without uploading the photo again. It holds
+# the codes, language and demo flag only: never the photo.
+SCAN_SALT = "collection.scan"
+SCAN_MAX_AGE = SELECTION_MAX_AGE
+
+
+def make_scan_token(user, reading):
+    return signing.dumps(
+        {
+            "user": user.pk,
+            "codes": reading.codes,
+            "language": reading.language,
+            "english": reading.is_english,
+            "demo": reading.is_demo,
+        },
+        salt=SCAN_SALT,
+    )
+
+
+def read_scan_token(user, token):
+    """Return the scan summary dict, or raise SelectionExpired / SelectionInvalid."""
+    try:
+        data = signing.loads(token or "", salt=SCAN_SALT, max_age=SCAN_MAX_AGE)
+    except signing.SignatureExpired:
+        raise SelectionExpired from None
+    except signing.BadSignature:
+        raise SelectionInvalid from None
+    if data.get("user") != user.pk or not data.get("codes"):
+        raise SelectionInvalid
+    return data

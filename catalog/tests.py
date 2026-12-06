@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import urllib.error
@@ -5,12 +6,21 @@ from unittest import mock
 
 from django.test import SimpleTestCase, override_settings
 
+from . import demo_scans
 from .providers import (
     DemoCatalogProvider,
     ProviderError,
     ProviderNotConfigured,
     TcgApiCatalogProvider,
     get_catalog_provider,
+)
+from .uploads import ScanImage, inspect_image
+from .vision import (
+    DemoVisionProvider,
+    GrokVisionProvider,
+    UnrecognizedDemoImage,
+    extract_card_codes,
+    get_vision_provider,
 )
 
 # Shaped like the LC-01 rows (docs/research/live-provider-checks.md), trimmed.
@@ -136,3 +146,183 @@ class DemoCatalogTests(SimpleTestCase):
         for card in cards:
             self.assertTrue(card.is_demo)
             self.assertTrue(card.display_image.startswith("/static/catalog/demo/"))
+
+
+class CardCodeExtractionTests(SimpleTestCase):
+    """The scan searches only the card codes pulled from the reading (LC-04, LC-04a)."""
+
+    def test_pulls_card_codes_out_of_what_the_scan_read(self):
+        cases = [
+            # Exactly one code, even with extra text around it (LC-04: P-02 and P-04).
+            ("OP05-119 R2", ["OP05-119"]),
+            ("OP01-016 R 1", ["OP01-016"]),
+            ("OP07-109", ["OP07-109"]),
+            # Other real prefixes, and lower case.
+            ("st10-004", ["ST10-004"]),
+            ("EB01-001", ["EB01-001"]),
+            ("PRB01-001", ["PRB01-001"]),
+            ("P-001", ["P-001"]),
+            # Two different codes: both, in the order read, so the collector can choose.
+            ("OP99-002 / ST99-001", ["OP99-002", "ST99-001"]),
+            # The same code twice counts once.
+            ("OP99-001 OP99-001", ["OP99-001"]),
+            # No code at all.
+            ("SR", []),
+            ("", []),
+            (None, []),
+            # Near misses are not codes.
+            ("OP05-1190", []),
+            ("XOP05-119", []),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(extract_card_codes(text), expected)
+
+
+# The LC-03 reading (P-01), as Grok's message content: a JSON string.
+GROK_READING = {
+    "readable": True,
+    "unreadable_reason": None,
+    "card_number": "OP07-109",
+    "card_number_confidence": "high",
+    "name": "Monkey.D.Luffy",
+    "name_confidence": "high",
+    "rarity_mark": None,
+    "colors": ["Red"],
+    "parallel_hints": [],
+    "language": "English",
+    "in_sleeve_or_toploader": False,
+    "unreadable_fields": [],
+}
+PHOTO = ScanImage(data=b"\x89PNG\r\n\x1a\nnot-really-pixels", mime_type="image/png")
+
+
+def grok_response(content):
+    return fake_response({"choices": [{"message": {"role": "assistant", "content": content}}]})
+
+
+@mock.patch("catalog.vision.urllib.request.urlopen")
+class GrokClientTests(SimpleTestCase):
+    def test_maps_a_structured_reading(self, urlopen):
+        urlopen.return_value = grok_response(json.dumps(GROK_READING))
+
+        reading = GrokVisionProvider("test-key").read(PHOTO)
+
+        self.assertTrue(reading.readable)
+        self.assertEqual(reading.card_number, "OP07-109")
+        self.assertEqual(reading.codes, ["OP07-109"])
+        self.assertEqual(reading.name, "Monkey.D.Luffy")
+        self.assertEqual(reading.colors, ("Red",))
+        self.assertIsNone(reading.rarity_mark)
+        self.assertTrue(reading.is_english)
+        self.assertFalse(reading.is_demo)
+
+    def test_sends_one_stateless_structured_request_with_the_photo_inline(self, urlopen):
+        urlopen.return_value = grok_response(json.dumps(GROK_READING))
+
+        GrokVisionProvider("test-key").read(PHOTO)
+
+        urlopen.assert_called_once()
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.x.ai/v1/chat/completions")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+        body = json.loads(request.data)
+        self.assertEqual(body["model"], "grok-4.3")
+        self.assertIs(body["store"], False)
+        self.assertEqual(body["response_format"]["type"], "json_schema")
+        self.assertIs(body["response_format"]["json_schema"]["strict"], True)
+        schema = body["response_format"]["json_schema"]["schema"]
+        self.assertEqual(set(schema["required"]), set(GROK_READING))
+        image_part = body["messages"][1]["content"][0]["image_url"]
+        expected_url = "data:image/png;base64," + base64.b64encode(PHOTO.data).decode()
+        self.assertEqual(image_part["url"], expected_url)
+
+    def test_a_non_english_reading_is_flagged(self, urlopen):
+        urlopen.return_value = grok_response(
+            json.dumps(GROK_READING | {"card_number": "OP05-119 R2", "language": "Japanese"})
+        )
+        reading = GrokVisionProvider("test-key").read(PHOTO)
+        self.assertEqual(reading.codes, ["OP05-119"])
+        self.assertFalse(reading.is_english)
+
+    def test_an_unreadable_photo_gives_no_codes(self, urlopen):
+        urlopen.return_value = grok_response(
+            json.dumps(GROK_READING | {"readable": False, "unreadable_reason": "Too blurry"})
+        )
+        reading = GrokVisionProvider("test-key").read(PHOTO)
+        self.assertFalse(reading.readable)
+        self.assertEqual(reading.codes, [])
+        self.assertEqual(reading.unreadable_reason, "Too blurry")
+
+    def test_http_network_and_malformed_responses_become_provider_errors(self, urlopen):
+        failures = [
+            urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None),
+            urllib.error.HTTPError("u", 500, "Server Error", {}, None),
+            urllib.error.URLError("down"),
+            TimeoutError(),
+        ]
+        for failure in failures:
+            with self.subTest(failure=repr(failure)):
+                urlopen.side_effect = failure
+                with self.assertRaises(ProviderError):
+                    GrokVisionProvider("test-key").read(PHOTO)
+        urlopen.side_effect = None
+        for payload in [{"choices": []}, {"oops": 1}]:
+            with self.subTest(payload=payload):
+                urlopen.return_value = fake_response(payload)
+                with self.assertRaises(ProviderError):
+                    GrokVisionProvider("test-key").read(PHOTO)
+        for content in ["not json", "[1, 2]"]:
+            with self.subTest(content=content):
+                urlopen.return_value = grok_response(content)
+                with self.assertRaises(ProviderError):
+                    GrokVisionProvider("test-key").read(PHOTO)
+
+
+class VisionProviderChoiceTests(SimpleTestCase):
+    @override_settings(VISION_PROVIDER="demo")
+    def test_demo_is_chosen_explicitly(self):
+        self.assertIsInstance(get_vision_provider(), DemoVisionProvider)
+
+    @override_settings(VISION_PROVIDER="grok", XAI_API_KEY="xai-real-looking-key")
+    def test_grok_with_a_key(self):
+        self.assertIsInstance(get_vision_provider(), GrokVisionProvider)
+
+    def test_missing_placeholder_or_unknown_settings_never_fall_back_to_demo(self):
+        for settings in [
+            {"VISION_PROVIDER": "grok", "XAI_API_KEY": ""},
+            {"VISION_PROVIDER": "grok", "XAI_API_KEY": "your-xai-api-key-here"},
+            {"VISION_PROVIDER": "claude", "XAI_API_KEY": "xai-key"},
+        ]:
+            with self.subTest(**settings), override_settings(**settings):
+                with self.assertRaises(ProviderNotConfigured):
+                    get_vision_provider()
+
+
+class DemoVisionTests(SimpleTestCase):
+    def test_every_bundled_sample_is_a_valid_image_with_a_demo_reading(self):
+        provider = DemoVisionProvider()
+        for sample in demo_scans.SAMPLES:
+            with self.subTest(sample=sample["key"]):
+                image = inspect_image(demo_scans.sample_bytes(sample))
+                self.assertEqual(image.mime_type, "image/png")
+                reading = provider.read(image)
+                self.assertTrue(reading.is_demo)
+
+    def test_the_samples_cover_each_scan_route(self):
+        provider = DemoVisionProvider()
+        readings = {
+            sample["key"]: provider.read(inspect_image(demo_scans.sample_bytes(sample)))
+            for sample in demo_scans.SAMPLES
+        }
+        self.assertEqual(readings["op99-001-regular"].codes, ["OP99-001"])
+        self.assertEqual(readings["op99-001-parallel"].codes, ["OP99-001"])
+        self.assertEqual(readings["two-codes"].codes, ["OP99-002", "ST99-001"])
+        self.assertEqual(readings["glare"].codes, [])
+        self.assertEqual(readings["non-english"].codes, ["OP99-003"])
+        self.assertFalse(readings["non-english"].is_english)
+
+    def test_an_image_outside_the_sample_set_is_not_recognized(self):
+        with self.assertRaises(UnrecognizedDemoImage):
+            DemoVisionProvider().read(PHOTO)
