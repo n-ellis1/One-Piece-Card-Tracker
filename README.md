@@ -2,7 +2,7 @@
 
 A Django web app where each collector keeps a private collection of exact One Piece Card Game printings and can trade one copy for one copy with other collectors.
 
-**Status:** Phases 1 to 8 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
+**Status:** Phases 1 to 9 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
 
 Each card has a private detail page with its printing, grade, quantity and price estimate, showing the price's source and date. Graded copies show "No graded estimate available" and never borrow the Ungraded price. My Collection shows saved prices and works when a pricing provider is down.
 
@@ -15,7 +15,9 @@ My Collection is a grid of Wanted Posters, one per entry, each with its own worn
 
 **Offers:** on another collector's open listing, a collector can offer one copy of one of their own cards with a free copy. Under "Your offer", they search their own cards by name or number (at most 8 results at a time, each with its printing, grade and free copies), choose one to see its full card preview, and click **Make offer**. Each collector can have one pending offer per listing. Making an offer doesn't reserve the copy. The offer maker can withdraw a pending offer. The listing owner sees each pending offer's card, grade and the maker's username, nothing else from the maker's collection, and can decline it. A declined offer maker sees "<owner> declined your offer of …" on that listing, and only they see it. Closing a listing declines its pending offers with "the owner closed this listing". Removing the last copy of a card closes its listing, the offers made with it, and the offers on its listing as "card no longer available". "Your offers" on the Listings page shows each offer's status in words.
 
-Accepting offers and trades come in later phases.
+**Accepting an offer:** the listing owner can **Accept** a pending offer. That reserves one copy of each card, puts the listing in trade, and declines the listing's other pending offers with "the owner accepted another offer". The owner returns to the listing, which shows the In trade stamp and the accepted offer's card; the offer maker sees "Accepted: trade in progress" under Your offers. Reserved copies can't be removed, listed or offered, and the poster badges and card detail show how many copies are reserved and available. Reserved copies still count in the estimated collection value. Acceptance is refused with "This card is currently reserved in another trade" only when one of the two cards has no free copy left; the offer then stays pending, and both collectors see a note on it saying a card in the offer is reserved. A card with 2 copies and 1 reserved can still be traded or removed.
+
+The trade page, with messages and cancellation, and completing a trade come in later phases.
 
 ## Setup
 
@@ -78,13 +80,15 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
+Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, instead of an in-memory one, so the tests of overlapping trade actions can open separate connections to the same database. Django creates and deletes it on each run, and it's git-ignored. The full suite takes a minute or two.
+
 ## Project documents
 
 - [PRD](prd/one-piece-card-tracker.md): the product requirements and decisions
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -99,7 +103,6 @@ uv run ruff format --check .
 - Scanning covers English printings only. A non-English card is read, but its exact printing may not be in the catalog, and the app says so.
 - Live catalog images show a placeholder until image permissions are settled. Demo cards use self-made mock images.
 - In demo mode every price is demo data, so the real collection value always reads "No estimate available" and the labelled demo estimate shows instead. A real total needs live TCG API prices.
-- The reserved and available badges on each poster show "0 reserved" until trading arrives (Phase 9). Until then every copy is free, so List for trade is never hidden for lack of a free copy.
-- Offers can't be accepted yet; the listing owner can only decline. Accepting and reserving copies arrive in Phase 9.
-- A pending offer doesn't reserve its copy, so the same copy can be offered on several listings at once.
+- An accepted trade can't be completed or cancelled yet, so its reserved copies stay reserved. The trade page and cancellation arrive in Phase 10, and sent, received and the swap in Phase 11. Until then the offer maker sees an accepted trade only under Your offers; the in-trade listing is visible only to its owner.
+- A pending offer doesn't reserve its copy, so the same copy can be offered on several listings at once. If it's the only free copy, only the first of those offers to be accepted gets it; the others stay pending with a reservation note.
 - Signed-in collectors only: visitors who aren't signed in can't browse listings.

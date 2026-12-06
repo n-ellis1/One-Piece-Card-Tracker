@@ -172,4 +172,102 @@ class Offer(models.Model):
         """The status in words, including the decline note."""
         if self.status == self.DECLINED and self.decline_reason:
             return self.get_decline_reason_display()
+        if self.status == self.ACCEPTED:
+            return "Accepted: trade in progress"
         return self.get_status_display()
+
+
+class Trade(models.Model):
+    """One accepted offer: one copy of the listed card for one copy of the offered card.
+
+    An accepted trade reserves one copy of each entry until it is completed or
+    cancelled (reservations are calculated from this table, never stored on the
+    entry). Like listings and offers, a trade keeps both printings, grades and
+    collectors itself, so it stays readable after either entry is deleted.
+    """
+
+    ACCEPTED = "accepted"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (ACCEPTED, "Accepted: in progress"),
+        (COMPLETED, "Completed"),
+        (CANCELLED, "Cancelled"),
+    ]
+
+    offer = models.OneToOneField(Offer, on_delete=models.PROTECT, related_name="trade")
+    listing = models.ForeignKey(Listing, on_delete=models.PROTECT, related_name="trades")
+    # The listing owner's side: the listed card.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trades_as_owner"
+    )
+    owner_variant = models.ForeignKey(
+        CardVariant, on_delete=models.PROTECT, related_name="trades_as_listed"
+    )
+    owner_grading_company = models.CharField(
+        max_length=10, choices=COMPANY_CHOICES, default=UNGRADED
+    )
+    owner_grade = models.CharField(max_length=4, blank=True, default="")
+    owner_entry = models.ForeignKey(
+        CollectionEntry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="trades_as_listed",
+    )
+    # The offer maker's side: the offered card.
+    maker = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trades_as_maker"
+    )
+    maker_variant = models.ForeignKey(
+        CardVariant, on_delete=models.PROTECT, related_name="trades_as_offered"
+    )
+    maker_grading_company = models.CharField(
+        max_length=10, choices=COMPANY_CHOICES, default=UNGRADED
+    )
+    maker_grade = models.CharField(max_length=4, blank=True, default="")
+    maker_entry = models.ForeignKey(
+        CollectionEntry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="trades_as_offered",
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=ACCEPTED)
+    accepted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-accepted_at", "-pk"]
+        constraints = [
+            # A listing is in at most one trade at a time.
+            models.UniqueConstraint(
+                fields=["listing"],
+                condition=models.Q(status="accepted"),
+                name="one_accepted_trade_per_listing",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(owner_grading_company=UNGRADED, owner_grade="")
+                    | (~models.Q(owner_grading_company=UNGRADED) & ~models.Q(owner_grade=""))
+                ),
+                name="trade_owner_grade_matches_company",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(maker_grading_company=UNGRADED, maker_grade="")
+                    | (~models.Q(maker_grading_company=UNGRADED) & ~models.Q(maker_grade=""))
+                ),
+                name="trade_maker_grade_matches_company",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.owner} ↔ {self.maker} · {self.status}"
+
+    @property
+    def owner_grade_label(self):
+        return grade_label(self.owner_grading_company, self.owner_grade)
+
+    @property
+    def maker_grade_label(self):
+        return grade_label(self.maker_grading_company, self.maker_grade)

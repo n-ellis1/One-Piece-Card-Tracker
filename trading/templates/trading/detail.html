@@ -23,11 +23,27 @@
     {% endif %}
   </section>
 
-  {% if is_owner %}
+  {% if is_owner and accepted_trade %}
+    <section aria-labelledby="accepted-heading" class="offers">
+      <h2 id="accepted-heading">Accepted offer</h2>
+      {# The same card layout as Pending offers: only the offered card, its grade and the maker's username. #}
+      <div class="paper-panel offer-card accepted-offer" id="accepted-offer">
+        {% include "collection/includes/card_summary.html" with card=accepted_trade.maker_variant %}
+        <div class="offer-meta">
+          <p><strong>Grade:</strong> {{ accepted_trade.maker_grade_label }}</p>
+          <p><strong>Offered by:</strong> {{ accepted_trade.maker.username }}</p>
+          <p><strong>Status:</strong> <span class="stamp">Accepted: trade in progress</span></p>
+          <p><strong>Accepted:</strong> {{ accepted_trade.accepted_at|date:"Y-m-d" }}</p>
+          <p class="offer-note">One copy of each card is reserved for this trade. The trade page, with messages, sent and received steps and cancellation, arrives in a later version.</p>
+        </div>
+      </div>
+    </section>
+  {% elif is_owner %}
     <section aria-labelledby="offers-heading" class="offers">
       <h2 id="offers-heading">Pending offers</h2>
       {% if pending_offers %}
         {# Each offer shows only the offered card, its grade and the maker's username. #}
+        <p class="offer-note">Accepting an offer reserves one copy of each card, puts this listing in trade and declines the other pending offers.</p>
         <ul class="offer-list">
           {% for offer in pending_offers %}
             <li class="paper-panel offer-card" id="offer-{{ offer.pk }}">
@@ -36,11 +52,18 @@
                 <p><strong>Grade:</strong> {{ offer.grade_label }}</p>
                 <p><strong>Offered by:</strong> {{ offer.maker.username }}</p>
                 <p><strong>Status:</strong> <span class="stamp">{{ offer.status_label }}</span></p>
-                <form method="post" action="{% url 'trading:decline_offer' offer.pk %}">
-                  {% csrf_token %}
-                  <button type="submit" class="btn btn-secondary">Decline<span class="visually-hidden"> {{ offer.maker.username }}'s offer of {{ offer.variant.name }} ({{ offer.grade_label }})</span></button>
-                </form>
-                <p class="offer-note">Accepting offers arrives in a later version.</p>
+                {% include "trading/includes/reservation_note.html" %}
+                <div class="offer-actions">
+                  {# Accept stays visible when a card is reserved; the server refuses it with the reason. #}
+                  <form method="post" action="{% url 'trading:accept_offer' offer.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn">Accept<span class="visually-hidden"> {{ offer.maker.username }}'s offer of {{ offer.variant.name }} ({{ offer.grade_label }})</span></button>
+                  </form>
+                  <form method="post" action="{% url 'trading:decline_offer' offer.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-secondary">Decline<span class="visually-hidden"> {{ offer.maker.username }}'s offer of {{ offer.variant.name }} ({{ offer.grade_label }})</span></button>
+                  </form>
+                </div>
               </div>
             </li>
           {% endfor %}
@@ -59,6 +82,7 @@
           <div class="offer-meta">
             <p><strong>Grade:</strong> {{ my_offer.grade_label }}</p>
             <p><strong>Status:</strong> <span class="stamp">{{ my_offer.status_label }}</span></p>
+            {% include "trading/includes/reservation_note.html" with offer=my_offer %}
             <form method="post" action="{% url 'trading:withdraw_offer' my_offer.pk %}">
               {% csrf_token %}
               <button type="submit" class="btn btn-secondary">Withdraw your offer</button>

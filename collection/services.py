@@ -42,8 +42,10 @@ def remove_copies(owner, entry_pk, count):
     if count > free:
         raise NotEnoughFreeCopies(entry, count, free)
 
-    # Conditional update: only applies if the copies are still there.
-    updated = CollectionEntry.objects.filter(pk=entry.pk, quantity__gte=count).update(
+    # Conditional update: only applies if the copies are still there, leaving
+    # every reserved copy in place.
+    reserved = entry.quantity - free
+    updated = CollectionEntry.objects.filter(pk=entry.pk, quantity__gte=count + reserved).update(
         quantity=F("quantity") - count
     )
     if not updated:

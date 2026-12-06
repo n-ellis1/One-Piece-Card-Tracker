@@ -12,4 +12,5 @@ urlpatterns = [
     path("<int:pk>/offer/", views.make_offer_view, name="make_offer"),
     path("offers/<int:pk>/withdraw/", views.withdraw, name="withdraw_offer"),
     path("offers/<int:pk>/decline/", views.decline, name="decline_offer"),
+    path("offers/<int:pk>/accept/", views.accept, name="accept_offer"),
 ]

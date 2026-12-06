@@ -61,6 +61,8 @@
               for {% if offer.listing.status == "open" %}<a href="{% url 'trading:detail' offer.listing.pk %}">{{ offer.listing.variant.name }}</a>{% else %}{{ offer.listing.variant.name }}{% endif %}
               ({{ offer.listing.grade_label }}) from {{ offer.listing.owner.username }}</span>
             <span class="stamp">{{ offer.status_label }}</span>
+            {% include "trading/includes/reservation_note.html" %}
+            {% if offer.status == "accepted" %}<span class="offer-note">One copy of each card is reserved for this trade.</span>{% endif %}
             {% if offer.status == "pending" %}
               <form method="post" action="{% url 'trading:withdraw_offer' offer.pk %}">
                 {% csrf_token %}

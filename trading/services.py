@@ -7,7 +7,7 @@ from django.utils import timezone
 from collection.availability import free_copies
 from collection.models import CollectionEntry
 
-from .models import Listing, Offer
+from .models import Listing, Offer, Trade
 
 
 class ListingRefused(Exception):
@@ -191,6 +191,95 @@ def decline_offer(owner, offer_pk):
         status=Offer.DECLINED, decline_reason=Offer.OWNER_DECLINED, resolved_at=timezone.now()
     )
     return _after_change(offer, changed)
+
+
+def is_blocked_by_reservation(offer):
+    """Whether accepting this pending offer would be refused right now.
+
+    True when the listed entry or the offered entry has no free copy. Read
+    only, for the reservation note; accept_offer() rechecks under its lock.
+    """
+    for entry in (offer.listing.entry, offer.entry):
+        if entry is None or free_copies(entry) < 1:
+            return True
+    return False
+
+
+@transaction.atomic
+def accept_offer(owner, offer_pk):
+    """The listing owner accepts one pending offer on their listing.
+
+    Everything happens in one transaction (IMMEDIATE on SQLite, so the write
+    lock is held before anything is read):
+
+    - the offer goes from pending to accepted (a conditional update);
+    - the listing goes from open to in trade (a conditional update);
+    - every other pending offer on the listing is declined with "the owner
+      accepted another offer";
+    - a Trade records both collectors and both cards at their grades.
+
+    Before any write, both entries are rechecked: acceptance is refused with
+    "this card is currently reserved in another trade" only when the listed
+    entry or the offered entry has zero free copies (an entry with 2 copies
+    and 1 reserved still has one to trade). Then the offer stays pending, the
+    listing stays open and competing offers are untouched.
+
+    If the offer is no longer pending or the listing is no longer open,
+    OfferRefused is raised inside the transaction, so any write already made
+    in it is rolled back and nothing changes. Raises Offer.DoesNotExist when
+    the offer isn't on one of the owner's listings. Returns the new trade.
+    """
+    # Read under the transaction's write lock, so these are current.
+    offer = Offer.objects.select_related("listing", "maker", "variant", "listing__variant").get(
+        pk=offer_pk, listing__owner=owner
+    )
+    listing = offer.listing
+    if offer.status != Offer.PENDING:
+        raise OfferRefused("That offer is no longer pending. Nothing changed.")
+    if listing.status != Listing.OPEN:
+        raise OfferRefused("That listing is no longer open. Nothing changed.")
+    for entry_pk, card in (
+        (listing.entry_id, f"{listing.variant.name} ({listing.grade_label})"),
+        (offer.entry_id, f"{offer.variant.name} ({offer.grade_label})"),
+    ):
+        entry = CollectionEntry.objects.filter(pk=entry_pk).first() if entry_pk else None
+        if entry is None:
+            # The last copy is gone. Removal normally closes such offers first.
+            raise OfferRefused(f"{card} is no longer available. Nothing changed.")
+        if free_copies(entry) < 1:
+            raise OfferRefused(
+                f"This card is currently reserved in another trade: {card}. "
+                "The offer stays pending."
+            )
+    now = timezone.now()
+    accepted = Offer.objects.filter(pk=offer.pk, listing__owner=owner, status=Offer.PENDING).update(
+        status=Offer.ACCEPTED, resolved_at=now
+    )
+    if not accepted:
+        raise OfferRefused("That offer is no longer pending. Nothing changed.")
+    moved = Listing.objects.filter(pk=listing.pk, owner=owner, status=Listing.OPEN).update(
+        status=Listing.IN_TRADE
+    )
+    if not moved:
+        # Rolls back the offer's acceptance above.
+        raise OfferRefused("That listing is no longer open. Nothing changed.")
+    Offer.objects.filter(listing=listing, status=Offer.PENDING).exclude(pk=offer.pk).update(
+        status=Offer.DECLINED, decline_reason=Offer.ACCEPTED_ANOTHER, resolved_at=now
+    )
+    return Trade.objects.create(
+        offer=offer,
+        listing=listing,
+        owner=owner,
+        owner_variant=listing.variant,
+        owner_grading_company=listing.grading_company,
+        owner_grade=listing.grade,
+        owner_entry_id=listing.entry_id,
+        maker=offer.maker,
+        maker_variant=offer.variant,
+        maker_grading_company=offer.grading_company,
+        maker_grade=offer.grade,
+        maker_entry_id=offer.entry_id,
+    )
 
 
 def _after_change(offer, changed):

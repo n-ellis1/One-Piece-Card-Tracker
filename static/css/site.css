@@ -362,6 +362,9 @@ a.btn { text-decoration: none; display: inline-block; }
 .offer-meta p, .my-offer p, .offer-form p { margin: 4px 0; }
 .offer-meta form, .my-offer form { margin: 8px 0; }
 .offer-note { color: var(--muted); }
+.offer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.offer-actions form { margin: 4px 0; }
+.my-listing .reservation-note { flex-basis: 100%; margin: 0; }
 .offer-form select { max-width: 100%; }
 .my-listing form { margin: 0; }
 .preview-heading { font-size: 1rem; margin: 12px 0 8px; }

@@ -8,13 +8,15 @@ from django.views.decorators.http import require_http_methods
 from collection.availability import free_copies
 from collection.models import CollectionEntry
 
-from .models import Listing, Offer
+from .models import Listing, Offer, Trade
 from .services import (
     ListingRefused,
     OfferRefused,
+    accept_offer,
     close_listing,
     create_listing,
     decline_offer,
+    is_blocked_by_reservation,
     make_offer,
     withdraw_offer,
 )
@@ -39,8 +41,10 @@ def index(request):
         .select_related("variant")
         .annotate(pending_count=Count("offers", filter=Q(offers__status=Offer.PENDING)))
     )
-    my_offers = Offer.objects.filter(maker=request.user).select_related(
-        "variant", "listing__variant", "listing__owner"
+    my_offers = _with_reservation_notes(
+        Offer.objects.filter(maker=request.user).select_related(
+            "variant", "entry", "listing__variant", "listing__owner", "listing__entry"
+        )
     )
     return render(
         request,
@@ -153,6 +157,26 @@ def decline(request, pk):
 
 
 @login_required
+@require_http_methods(["POST"])
+def accept(request, pk):
+    try:
+        trade = accept_offer(request.user, pk)
+    except Offer.DoesNotExist:
+        # Not an offer on one of your listings, or a missing one: a 404 either way.
+        raise Http404("No such offer on your listings.") from None
+    except OfferRefused as refusal:
+        messages.error(request, str(refusal))
+        listing_pk = Offer.objects.filter(pk=pk).values_list("listing_id", flat=True).first()
+        return redirect("trading:detail", pk=listing_pk)
+    messages.success(
+        request,
+        f"Accepted {trade.maker.username}'s offer of {trade.maker_variant.name} "
+        f"({trade.maker_grade_label}) for {trade.owner_variant.name} ({trade.owner_grade_label}).",
+    )
+    return redirect("trading:detail", pk=trade.listing_id)
+
+
+@login_required
 def detail(request, pk):
     # Open listings are visible to any signed-in collector. Any other status is
     # the owner's business only: everyone else gets a 404.
@@ -167,24 +191,46 @@ def detail(request, pk):
     if is_owner:
         # Only each offered card, its grade and the maker's username: never the
         # maker's collection.
-        context["pending_offers"] = listing.offers.filter(status=Offer.PENDING).select_related(
-            "variant", "maker"
+        pending = listing.offers.filter(status=Offer.PENDING).select_related(
+            "variant", "maker", "entry", "listing__entry"
+        )
+        context["pending_offers"] = _with_reservation_notes(pending)
+        # The trade this listing is in, once an offer has been accepted.
+        context["accepted_trade"] = (
+            listing.trades.filter(status=Trade.ACCEPTED)
+            .select_related("maker", "maker_variant")
+            .first()
         )
     else:
         # Only the signed-in collector's own offers on this listing, newest first.
         latest = (
             listing.offers.filter(maker=request.user)
-            .select_related("variant")
+            .select_related("variant", "entry", "listing__entry")
             .order_by("-created_at", "-pk")
             .first()
         )
         context["my_offer"] = latest if latest and latest.status == Offer.PENDING else None
+        if context["my_offer"]:
+            _with_reservation_notes([context["my_offer"]])
         if context["my_offer"] is None:
             # Their most recent offer was declined: tell them, and let them offer again.
             if latest and latest.status == Offer.DECLINED:
                 context["declined_offer"] = latest
             context["picker"] = _offer_picker(request)
     return render(request, "trading/detail.html", context)
+
+
+def _with_reservation_notes(offers):
+    """Mark each pending offer that can't be accepted while a card is reserved.
+
+    Sets `blocked` on every offer; only pending offers can be blocked. The
+    note never says which card or which trade, so neither side learns about
+    the other collector's trades.
+    """
+    offers = list(offers)
+    for offer in offers:
+        offer.blocked = offer.status == Offer.PENDING and is_blocked_by_reservation(offer)
+    return offers
 
 
 # How many search results the offer picker shows at once.

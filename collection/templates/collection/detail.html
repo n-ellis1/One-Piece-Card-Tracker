@@ -10,6 +10,7 @@
     {% include "collection/includes/card_summary.html" with card=entry.variant %}
     <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
     <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
+    <p class="entry-availability"><strong>Reserved in trades:</strong> {{ entry.reserved }} · <strong>Available:</strong> {{ entry.free }}</p>
     {% include "collection/includes/price.html" %}
     {% if refresh.message %}
       <p class="notice price-notice" role="status">{{ refresh.message }}</p>

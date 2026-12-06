@@ -1,0 +1,8 @@
+{% comment %}
+The note on a pending offer that can't be accepted while a card is reserved. Shown to
+both the listing owner and the offer maker. It never says which card or which trade.
+Needs offer.blocked (set by the view).
+{% endcomment %}
+{% if offer.blocked %}
+  <p class="notice reservation-note">A card in this offer is currently reserved in another trade, so it can't be accepted right now. The offer stays pending.</p>
+{% endif %}

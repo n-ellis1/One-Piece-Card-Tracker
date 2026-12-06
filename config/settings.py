@@ -97,6 +97,10 @@ DATABASES = {
             "transaction_mode": "IMMEDIATE",
             "timeout": 20,
         },
+        # Tests use a file, not an in-memory database, so the overlapping-request
+        # tests' separate connections really share and lock one SQLite database
+        # (PRD "Testing"). The file is git-ignored and deleted after each run.
+        "TEST": {"NAME": BASE_DIR / "test_db.sqlite3"},
     }
 }
 

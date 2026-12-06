@@ -28,6 +28,506 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 9: accepting offers, reservations and the overlapping-acceptance test
+
+### Transcript
+
+- **User messages:** copied word for word. Message 2 was pasted in. The others appear as typed. Message 5 begins with the interruption marker Claude Code recorded when the user dismissed a tool call.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
+- **Not included yet:** Claude's progress lines after this entry was written (the final checks, staging, the secret scan, and the commit and push) and Claude's final report.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 9 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
+
+**1. User:**
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 9
+>
+> Read HANDOFF.md and start Phase 9 only. Focus on accepting an offer, reserving both copies, and resolving competing offers. Follow our TDD workflow and pause at each expected failing test before writing the fix. When the five checks pass, give me the browser steps and wait for my approval before marking Phase 9 complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll start by reading the handoff notes and the code Phase 9 builds on.
+
+**Claude:**
+
+Before writing anything, here are the behaviours I'd build test-first, and two decisions the handoff left for you.
+
+## TDD behaviours for Phase 9
+
+1. **Accepting an offer resolves the listing in one step.** The listing owner accepts a pending offer. A `Trade` is created that records both collectors and both cards and grades. The offer goes from pending to accepted through a conditional update. The listing goes from open to in trade. Every other pending offer on that listing is declined with "the owner accepted another offer". Accepting the same offer again, or an offer that has been declined, is refused and changes nothing. Anyone other than the listing owner gets a 404. This is the core state change of the phase, and every result is visible in the database.
+2. **Reservations: free copies subtract accepted trades, and acceptance is refused only at zero.** `free_copies()` starts subtracting active trades. Acceptance is refused with "this card is currently reserved in another trade" when either card has no free copy. When that happens, the offer **stays pending** and nothing is written. An entry with 2 copies and 1 reserved can still be accepted. Removing a reserved copy is refused. This is the rule PRD stories 26 and 66–67 depend on, and it's easy to get subtly wrong.
+3. **Overlapping acceptances.** Two threads on separate database connections compete for the last free copy. Exactly one succeeds, the other gets the reserved message, and only one trade exists. The PRD names this test explicitly, and it's the only way to show that the `IMMEDIATE` locking really works.
+
+Everything else gets normal tests: the tile badges, the total still counting reserved copies, POST-only and CSRF checks, and the Accept button in the template.
+
+**Test database for behaviour 3:** I plan to set `DATABASES["default"]["TEST"]["NAME"]` to a file, so the test database is file-backed instead of in-memory and the threads really share and lock one SQLite file. The catch is that this applies to the whole test suite, not just these tests. It's a little slower but otherwise behaves the same. I'll also add the file to `.gitignore`.
+
+## Two decisions for you
+
+**A. Where does the owner land after accepting?** Trade Detail doesn't exist until Phase 10.
+- *Recommended:* the listing page. It shows the "In trade" stamp and an "Accepted offer" card with the other card, its grade and the other collector's username. Phase 10 then links that card to Trade Detail.
+- *Alternative:* the Listings page, with only a success message.
+
+**B. What happens when a pending offer's copy is reserved in another trade?** The offer stays pending either way.
+- *Recommended:* both sides see a note on the offer card: "This card is currently reserved in another trade". The owner still has the Accept button, and clicking it returns the reserved message, so the browser check for story 66 can be done. The maker sees the same note under Your offers.
+- *Alternative:* hide the owner's Accept button while the copy is reserved.
+
+Once you approve the behaviours (or change them) and answer A and B, I'll write behaviour 1's test and stop again when it fails.
+
+**2. User** (pasted):
+
+> I approve all three TDD behaviours. For A, return the owner to the listing page and show the In trade status and accepted offer card. For B, show the reservation note to both sides, keep Accept visible, and leave the offer pending if acceptance is refused.
+>
+> For the concurrency test, use two different listings whose pending offers compete for the same last free copy. That way the losing request tests the reservation rule directly. Use separate connections to the same file-backed SQLite database. If the file-backed setup needs to apply to the whole suite, use a dedicated ignored test database file.
+>
+> Go ahead with behaviour 1 and pause at the expected failing test before writing the fix.
+
+**Claude** (between tool calls):
+
+Approved. I'll build the scaffolding first: the `Trade` model, its migration, and an Accept URL whose view is still a stub. That way behaviour 1's test fails on an assertion rather than an import or URL error.
+
+**Claude** (between tool calls):
+
+Now the test for behaviour 1:
+
+**Claude:**
+
+Behaviour 1 is at RED and fails on an assertion, as intended. I've stopped here for your review before writing the fix.
+
+## Scaffolding added
+
+None of this implements acceptance yet:
+- **`Trade` model** (`trading/models.py`, migration `0003_trade`). It belongs to one offer (`OneToOneField`) on one listing and records:
+  - **the listed card's side:** `owner`, `owner_variant`, `owner_grading_company`, `owner_grade`, and a nullable `owner_entry`
+  - **the offered card's side:** `maker`, `maker_variant`, `maker_grading_company`, `maker_grade`, and a nullable `maker_entry`
+  - `status` (accepted, completed, cancelled) and `accepted_at`
+
+  Database rules: at most one accepted trade per listing, and each side's grade must match its company.
+- **New URL:** `/listings/offers/<pk>/accept/`, POST only. For now its view returns a 404 for everyone.
+
+## The test
+
+`AcceptOfferTests.test_accepting_creates_the_trade_puts_the_listing_in_trade_and_declines_the_rest` in `trading/tests.py`.
+
+Usopp offers his Ungraded Sniper King on Nami's listing, and Zoro offers a PSA 9 Sniper King on the same listing. Then:
+1. Usopp and Zoro each try to accept Usopp's offer. Both get a 404, and there is still no trade and two pending offers.
+2. Nami accepts Usopp's offer. She is redirected to her listing page with "Accepted usopp's offer of Sniper King (Ungraded) for Captain Redbeard (Ungraded)."
+3. Exactly one `Trade` exists. Its status is accepted, and it records both collectors, both cards at their grades, and links to both entries.
+4. Usopp's offer is accepted, with its resolved date set. The listing is in trade. Zoro's offer is declined as "Declined: the owner accepted another offer".
+5. Nami accepting Usopp's offer again, or Zoro's declined offer, gives "That offer is no longer pending. Nothing changed." There is still exactly one trade.
+
+## Why it fails
+
+```
+AssertionError: Response didn't redirect as expected: Response code was 404 (expected 302)
+```
+
+The role checks in step 1 pass only because the stub view 404s for everyone. The owner's acceptance in step 2 also gets a 404, because acceptance isn't built.
+
+## What passing will prove
+
+- Only the listing owner can accept.
+- One acceptance creates exactly one trade with both sides recorded.
+- Accepting the offer, moving the listing to in trade and declining the competing offers happen together.
+- An offer that is no longer pending can't be accepted. That check is the conditional update from pending, so it isn't a check in the view.
+
+The free-copy recheck and the reserved message are left for behaviour 2. Shall I write the fix?
+
+**3. User:**
+
+> Go ahead with the Behaviour 1 fix. Keep the owner check and all acceptance writes in one transaction. If the offer is no longer pending or the listing is no longer open, leave everything unchanged.
+>
+> The test covers authorization and the successful transition. Please also check that a pending offer on a listing that’s no longer open is refused without creating a trade. Run the suite, then stop at Behaviour 2’s expected failing test before writing the reservation fix.
+
+**Claude** (between tool calls):
+
+Writing the fix: a single atomic service that scopes the lookup to the listing owner and makes every write a conditional update. A failed condition raises inside the block, so everything rolls back.
+
+**Claude** (between tool calls):
+
+Now the extra test you asked for: a pending offer on a listing that's no longer open. Normally closing a listing declines its offers, so the test sets up this state directly. That also checks that the offer's acceptance, which is written first, gets rolled back.
+
+**Claude** (between tool calls):
+
+All three acceptance tests are green. Now the full suite:
+
+**Claude** (between tool calls):
+
+180 tests pass, so behaviour 1 is green and nothing regressed. Now behaviour 2's test.
+
+**Claude:**
+
+Behaviour 1 is green and behaviour 2 is at RED. I've stopped before writing the reservation fix.
+
+## Behaviour 1: green
+
+`accept_offer(owner, offer_pk)` in `trading/services.py` does all of its work inside one `@transaction.atomic` block, which is an `IMMEDIATE` transaction on SQLite:
+1. It looks the offer up only among the owner's listings (`listing__owner=owner`). Anyone else gets `DoesNotExist`, which the view turns into a 404.
+2. It updates the offer from pending to accepted only if the offer is still pending. If no row changed, it stops with "That offer is no longer pending. Nothing changed."
+3. It updates the listing from open to in trade only if the listing is still open. If not, it raises "That listing is no longer open. Nothing changed." inside the block, which rolls back the offer's acceptance from step 2.
+4. It declines the listing's other pending offers with `accepted_another`.
+5. It creates the `Trade` from the listing's and the offer's own copies of each card and grade.
+
+The view at `/listings/offers/<pk>/accept/` is POST only and requires sign-in. It returns the owner to the listing page with the success message, or with the refusal message.
+
+I added two tests alongside the TDD test:
+- **A pending offer on a listing that isn't open** (closed, in trade or completed) is refused. The offer stays pending with no resolved date, the listing keeps its status, and no trade is created. The offer staying pending also shows that the rollback in step 3 works.
+- **Access:** GET returns 405, a missing CSRF token returns 403, a signed-out request redirects to sign-in, and an offer that doesn't exist returns 404.
+
+The full suite passes: **180 tests**.
+
+**Does it implement the behaviour, or only satisfy the test?** It implements it. The only part still missing is the free-copy recheck, which is behaviour 2.
+
+## Behaviour 2: the test
+
+`ReservationTests.test_acceptance_reserves_both_copies_and_is_refused_only_at_zero_free` checks three situations.
+
+1. **The offered card is reserved.** Usopp offers his only Sniper King on two of Nami's listings, which is allowed because pending offers reserve nothing.
+   - Nami accepts the first offer. Both Usopp's Sniper King entry and Nami's listed entry drop to 0 free copies.
+   - Nami tries to accept the second offer. She is refused with "This card is currently reserved in another trade: Sniper King (Ungraded). The offer stays pending." The offer stays pending, that listing stays open, and there is still only one trade.
+   - Usopp tries to remove his reserved copy. He is refused with "You can't remove 1 copy of Sniper King (Ungraded). Only 0 are free to remove. Nothing was removed."
+2. **The listed card is reserved.** Nami's only CGC 8 Captain Redbeard is listed, and it is also reserved because Zoro accepted Nami's offer of it on his listing.
+   - Nami tries to accept Usopp's offer on her CGC 8 listing. She is refused with the same message naming Captain Redbeard (CGC 8). The offer stays pending and the listing stays open.
+3. **Two copies with one reserved.** Usopp offers his two BGS 9 Sniper Kings on two more of Nami's listings.
+   - After the first acceptance, his entry still has 1 free copy, so the second acceptance also succeeds. That makes four trades in total.
+
+## Why it fails
+
+```
+AssertionError: 1 != 0      # free_copies(Usopp's Sniper King) after the first acceptance
+```
+
+`free_copies()` still returns the quantity, so an accepted trade reserves nothing yet.
+
+## What passing will prove
+
+- An accepted trade reserves one copy on each side.
+- Acceptance rechecks both entries and is refused only when one of them has zero free copies.
+- When acceptance is refused, the offer stays pending and nothing is written.
+- An entry that still has a free copy can be accepted again.
+- Removals respect reservations, because they use the same check.
+
+## The planned fix
+
+- `free_copies()` will subtract the accepted trades that use the entry, on either side.
+- `accept_offer()` will recheck both entries before writing anything.
+
+Change the test now if any of it describes the wrong behaviour. Otherwise, shall I write the fix?
+
+**4. User:**
+
+> Go ahead with the reservation fix. Check both entries inside the same transaction as acceptance. If either has zero free copies, leave the offer pending, the listing open, and any competing offers untouched. If an entry has two copies and one is reserved, the remaining copy should still be available to accept or remove.
+>
+> Once Behaviour 2 is green, run the suite and stop at Behaviour 3’s concurrency check before changing any code for it. If it already passes with the transaction in place, report that result instead of forcing a failure.
+
+**Claude** (between tool calls):
+
+Writing the reservation fix. Free copies will become the quantity minus the accepted trades that use the entry, on either side. Acceptance rechecks both entries under the same lock before writing anything.
+
+**Claude** (between tool calls):
+
+That mislabels a deleted entry as reserved. I'll give that case its own message:
+
+**Claude** (between tool calls):
+
+Now the removal backstop. Its conditional update has to leave the reserved copies alone, not just stop at zero:
+
+**Claude** (between tool calls):
+
+Behaviour 2 is green. You also asked for two cases the TDD test doesn't pin down, so I'm adding them as normal tests: a refused acceptance leaves competing offers untouched, and the free copy of a 2-copy entry with 1 reserved can still be removed.
+
+**Claude** (between tool calls):
+
+Two mechanical problems in my new tests, not in the app:
+- Usopp can't offer a copy that's already reserved, because `make_offer` rightly refuses it. The offers have to exist before the reservation.
+- Subclassing `ReservationTests` ran the TDD test a second time.
+
+Fixing both:
+
+**5. User:**
+
+> [Request interrupted by user for tool use]
+> I accidentally dismissed that quesiton you just had for me, can you repeat it?
+
+**Claude:**
+
+I didn't ask a question. What you dismissed was the approval prompt for three tool calls, so none of them ran:
+
+1. **An edit to `ReservationEdgeTests`** in `trading/tests.py`. It makes the class extend `OfferTestCase` instead of `ReservationTests`, and reuses that class's `accept` helper and reserved message. Extending `ReservationTests` made the behaviour 2 test run a second time.
+2. **An edit to `test_a_refused_acceptance_leaves_competing_offers_pending`**. It makes Usopp's and Zoro's offers on the second listing before Usopp's copy is reserved. As written, Usopp's offer was correctly refused because his copy was already reserved, so the test hit `Offer.DoesNotExist` before checking anything.
+3. **A full test-suite run** after those edits.
+
+Both edits are mechanical fixes to tests I added on top of the approved TDD tests. They don't change what any test asserts, and they don't touch app code.
+
+## Where things stand
+
+- **Behaviour 2 is green.** The TDD test and the three acceptance tests pass. Here is what changed:
+  - `free_copies()` now subtracts accepted trades on either side of the entry.
+  - `accept_offer()` rechecks both entries under the transaction's lock before any write.
+  - `remove_copies()` has a backstop: its conditional update now leaves reserved copies in place.
+- **The last full run:** 184 of 185 tests passed. The only error was the setup problem in item 2.
+
+Shall I apply those two edits and rerun the suite? After that, I'll write behaviour 3's concurrency test, run it, and report the result before changing any code for it.
+
+**6. User:**
+
+> Go ahead and reissue the two test edits and the full-suite run. Once the suite passes, add the concurrency test with two acceptances competing for the same last free copy across different listings, using separate connections to one file-backed SQLite database. Verify that exactly one succeeds and the other gets the reservation message with its offer still pending. Report the result before changing any app code. If it passes on the first run, that’s fine.
+
+**Claude** (between tool calls):
+
+The suite passes with 184 tests. The earlier 185 included the accidental second run of the behaviour 2 test. Now the setup for the concurrency test:
+
+**Claude** (between tool calls):
+
+Now the concurrency test:
+
+**Claude** (between tool calls):
+
+The concurrency test passed on its first run. Before reporting, I'll check that it's stable over repeated runs and that the rest of the suite still passes on the file-backed database.
+
+**Claude** (between tool calls):
+
+It passes on every run: five runs on its own, plus the full suite of 185 tests. The test database file is deleted after each run.
+
+A test that passes first time could also be a test that would pass anyway, so I'll check it can fail. I'll rerun it with SQLite's default `DEFERRED` transaction mode, using a throwaway settings file in the scratchpad. No app code changes.
+
+**Claude:**
+
+Behaviour 3 passed on its first run, so I made no app code changes for it. I also showed that the test fails without the locking it's meant to check.
+
+## Two test edits reissued
+
+- **`ReservationEdgeTests`** now extends `OfferTestCase` and reuses the reservation test's `accept` helper and message, so the behaviour 2 test runs once.
+- **The competing-offers test** makes both offers before Usopp's copy is reserved.
+- **Result:** the full suite passes with 184 tests.
+
+## Setup for the file-backed database
+
+- **`config/settings.py`:** `DATABASES["default"]["TEST"] = {"NAME": BASE_DIR / "test_db.sqlite3"}`. The test database keeps the `IMMEDIATE` mode and 20-second timeout from `OPTIONS`.
+- **`.gitignore`:** now ignores `test_db.sqlite3` and its journal file. Django deletes the file after each run, and none was left behind.
+- **Cost:** the suite now runs in about 90 seconds.
+
+## The test
+
+`OverlappingAcceptanceTests.test_two_acceptances_competing_for_the_last_free_copy` is a `TransactionTestCase`, so every write is committed and both connections see the same file.
+
+- **Setup:** Usopp's only Sniper King is offered on two of Nami's listings. Each listing has its own listed card, so only the offered copy is contested.
+- **Run:** two threads each call `accept_offer()` on their own database connection, and a barrier starts them together.
+- **Wider window:** `free_copies()` is wrapped with a 0.2-second pause after each read. Without the write lock, both threads would read the last copy as free during that pause.
+
+**Checks:**
+- Exactly one acceptance succeeds.
+- The other gets exactly "This card is currently reserved in another trade: Sniper King (Ungraded). The offer stays pending."
+- There is one trade, and it belongs to the winning offer.
+- The winning offer is accepted and its listing is in trade.
+- The losing offer is still pending and its listing is still open.
+- Usopp still has 1 copy, with 0 free.
+
+## Results
+
+| Run | Result |
+|---|---|
+| First run, `IMMEDIATE` | **Pass** |
+| 5 repeat runs, `IMMEDIATE` | 5 of 5 pass |
+| Full suite | **185 pass** |
+| 3 runs with SQLite's default `DEFERRED` mode | 3 of 3 **fail** |
+
+The `DEFERRED` runs used a throwaway settings file in the scratchpad, with no project changes. Every run failed with:
+
+```
+{1: ('error', "OperationalError('database is locked')"), 2: ('accepted', 1)}
+```
+
+Without `IMMEDIATE`, both threads read the copy as free. The loser then crashes with "database is locked" when it tries to write, instead of getting the reserved message. So the test does exercise the locking, and the `IMMEDIATE` setting from Phase 1 is what makes it pass.
+
+## Still to build for Phase 9
+
+None of this is TDD:
+- **Listing page:**
+  - an Accept button on each pending offer
+  - the "In trade" stamp and the accepted offer card, for the owner (your decision A)
+  - the reservation note on pending offers, for both sides (your decision B)
+- **Your offers:** the reservation note, and the "Accepted" status
+- **Tiles:** a check that the reserved and available badges show real counts
+- **A test** that the collection total still counts reserved copies
+- **The five checks**, and then the browser steps for you
+
+Shall I go ahead with those?
+
+**7. User:**
+
+> Go ahead and finish the Phase 9 screens. After acceptance, return the owner to the listing and show In trade with the accepted offer card. When either card has no free copy, show the reservation note to both sides and keep Accept visible so the owner gets a clear refusal if they try.
+>
+> Check that the collection badges update, that reserved copies still count toward collection value, and that Your offers shows the right status. Run all five checks and give me browser steps for a successful acceptance and two offers competing for the same copy. Wait for my approval before marking Phase 9 complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+Now the offer status wording and a helper that tells whether a pending offer is blocked by a reservation:
+
+**Claude** (between tool calls):
+
+Now the views:
+
+**Claude** (between tool calls):
+
+Now the templates. First the owner's view of the listing page:
+
+**Claude** (between tool calls):
+
+I'll check the stylesheet for the new `offer-actions` row:
+
+**Claude** (between tool calls):
+
+Existing tests all pass. Now tests for the screens. I'll check how the collection tests set up a priced entry for the total:
+
+**Claude** (between tool calls):
+
+The tiles and badges pass. The total came back empty, so I'll check how saved estimates are attached to entries:
+
+**Claude** (between tool calls):
+
+The card detail visit in my test refreshed the estimate, because it had no `last_success_at`, and demo pricing replaced it. That's a mechanical test fix: mark the estimate as just checked.
+
+**Claude** (between tool calls):
+
+All five screen tests pass. Now the five checks:
+
+**Claude** (between tool calls):
+
+Rather than drop `quantity`, I'll assert it on the tile, which is what I meant it for:
+
+**Claude** (between tool calls):
+
+The tail of that output cut off the test summary line, so I'll confirm it directly:
+
+**Claude** (between tool calls):
+
+All five checks pass. Before writing the browser steps, I'll check which demo cards are available:
+
+**Claude:**
+
+Phase 9 is built and all five checks pass, with 190 tests. I've stopped here for your browser check. Nothing is marked complete, committed or pushed.
+
+## What I finished after the TDD behaviours
+
+- **Listing page, as the owner:**
+  - Each pending offer now has **Accept** next to Decline, under a short note on what accepting does. The old "Accepting offers arrives in a later version" line is gone.
+  - After you accept, the page shows the **In trade** stamp and an **Accepted offer** card with the other card, its grade, the other collector's username, "Accepted: trade in progress" and the acceptance date. Accept, Decline and Close are gone.
+- **The reservation note:** "A card in this offer is currently reserved in another trade, so it can't be accepted right now. The offer stays pending."
+  - The owner sees it on the pending offer card, with Accept still visible.
+  - The maker sees it on their offer card and in Your offers.
+  - It never says which card or which trade, so neither side learns about the other's trades.
+- **Your offers:** an accepted offer reads "Accepted: trade in progress — One copy of each card is reserved for this trade."
+- **Collection:** the tile badges now show real reserved and available counts. Card detail gets a new "Reserved in trades · Available" line. The collection total still counts reserved copies.
+- **Tests:** 5 new tests cover the screens, the badges and the total.
+
+The existing tests that patch `free_copies` in `collection.views`, `trading.services` and `trading.views` still work, because each module imports the function by name.
+
+## Before you start
+
+Apply the new migration, then start the server:
+
+```
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+
+You'll need **three collectors: A, B and C**. Use a separate browser or private window for each. Demo mode is fine.
+
+## Scenario 1: a successful acceptance
+
+1. **As A:** add **Captain Redbeard** (OP99-001), Ungraded, 1 copy. Note the Estimated collection value lines above the grid. Then select **List for trade**.
+2. **As B:** add **Navigator Mira** (OP99-002). Open A's listing and offer Mira.
+3. **As C:** add **Swordsman Kaito** (OP99-003) and offer it on the same listing.
+4. **As A:** open the listing. Check that both offers show **Accept** and **Decline**, with no reservation note. Accept B's offer.
+5. **Check that A:**
+   - lands back on the listing with "Accepted B's offer of Navigator Mira (Ungraded) for Captain Redbeard (Ungraded)."
+   - sees the **In trade** stamp and the **Accepted offer** card for Mira, with B's username
+   - sees no Pending offers, Accept or Close
+6. **As A, on My Collection:**
+   - The Redbeard tile shows **1 reserved** and **0 available**, plus "Listed for trade (in trade)".
+   - The collection value lines are the same as in step 1, so the reserved copy still counts.
+   - Card detail shows "Reserved in trades: 1 · Available: 0".
+   - Removing 1 copy is refused with "Only 0 are free to remove."
+7. **As B:**
+   - The Mira tile shows **1 reserved** and **0 available**, with no List for trade button.
+   - Listings → Your offers shows **"Accepted: trade in progress"**.
+8. **As C:** Your offers shows **"Declined: the owner accepted another offer"**.
+
+## Scenario 2: two offers competing for the same copy
+
+1. **As A:** add **Swordsman Kaito** and **Shipwright Bram** (ST99-001), and list both.
+2. **As B:** add **Captain Redbeard (Parallel)**, 1 copy. Offer it on **both** of A's new listings. That's allowed, because pending offers reserve nothing.
+3. **As A:** accept B's offer on the **Kaito** listing.
+4. **As A:** open the **Bram** listing. B's offer shows the reservation note, and **Accept is still visible**.
+5. **As B:** the Bram listing page and Your offers both show the same note on that offer.
+6. **As A:** click **Accept** on the Bram offer anyway. Check that:
+   - it's refused with "This card is currently reserved in another trade: Captain Redbeard (Parallel) (Ungraded). The offer stays pending."
+   - the listing is still **Open**
+   - the offer is still pending
+7. **2 copies with 1 reserved:**
+   - **As B:** add a second Captain Redbeard (Parallel), Ungraded, so the quantity is 2. The tile shows 1 reserved and 1 available.
+   - **As A:** reload the Bram listing. The note is gone. Accept now succeeds.
+   - **As B:** the tile now shows **2 reserved** and **0 available**.
+
+Trade Detail, with messages, cancellation and the sent and received steps, is Phase 10. For now, an accepted trade is visible only through the listing page and Your offers.
+
+Once you confirm these pass, or tell me what to change, I'll write `docs/verification/phase-09.md`, update the plan, HANDOFF.md and PROMPTS.md, and then wait for your go-ahead to commit and push.
+
+**8. User:**
+
+> Everything looks good in my browser review. Go ahead and wrap up Phase 9. Record my overall approval, the reservation checks, and the concurrency test results in docs/verification/phase-09.md. Update the plan, README, PROMPTS.md, and HANDOFF.md so Phase 10 is next.
+>
+> Rerun the five checks, stage the intended files by name, and scan the staged changes for secrets. Keep .env and the local and test databases out of the commit. If everything passes, commit and push Phase 9, tell me the commit hash, and stop before starting Phase 10.
+
+**Claude** (between tool calls):
+
+Wrapping up. First I'll read the formats used by the existing notes, the README and the session log.
+
+**Claude** (between tool calls):
+
+The Phase 8 entry in PROMPTS.md is a full transcript. I'll look at its structure so the Phase 9 entry matches:
+
+**Claude** (between tool calls):
+
+I have what I need. I'll start with the verification notes.
+
+**Claude** (between tool calls):
+
+Now the plan: the status block, the new URL, and Phase 9's section and checkboxes.
+
+**Claude** (between tool calls):
+
+Now the README:
+
+**Claude** (between tool calls):
+
+Now the session log entry. It goes at the top of PROMPTS.md, above the Phase 8 entry and in the same transcript format.
+
+### Summary
+
+- **Outcome:** Phase 9 was built and verified, with 190 tests (up from 177):
+  - a `Trade` model
+  - `free_copies()` subtracting accepted trades on either side
+  - `accept_offer()` in one `IMMEDIATE` transaction, with an owner-scoped lookup, a recheck of both entries before any write, conditional updates for the offer and the listing, and competing offers declined
+  - the Accept URL
+  - the In trade listing page with the accepted offer card
+  - the reservation note shown to both sides
+  - real reserved and available counts on tiles and card detail
+
+  The user approved it in the browser: "Everything looks good in my browser review." The tests now use a git-ignored, file-backed SQLite database.
+- **Deviations and decisions:**
+  - The user chose Claude's recommendations for both open decisions: the owner returns to the listing page (A), and the reservation note is shown to both sides with Accept left visible (B).
+  - The user set the concurrency test's shape: two different listings whose offers compete for the same last copy.
+  - At the RED 1 review, the user asked for an extra test that a pending offer on a listing that's no longer open is refused without creating a trade.
+  - At the RED 2 review, the user restated that competing offers stay untouched on a refusal, and that the free copy of a 2-copy entry with 1 reserved can still be accepted or removed. Claude added normal tests for both.
+  - The user allowed behaviour 3 to pass on its first run rather than forcing a failure. It did pass. Claude showed separately that it fails 3 of 3 times under SQLite's default `DEFERRED` mode.
+- **Sideways:**
+  - Claude's first version of the edge tests had two setup mistakes. One made an offer with a copy that was already reserved, which `make_offer()` correctly refused. The other subclassed the TDD test class, so that test ran twice.
+  - The user accidentally dismissed the approval prompt for the fixes and asked Claude to repeat its "question". Claude explained that it was a tool approval, not a question, and the user had it reissued.
+  - The collection-total test first failed because opening card detail refreshed a price estimate that had never been checked. Ruff flagged an unused loop variable, which Claude turned into an extra assertion.
+  - None of these changed what an approved test asserts.
+
 ## 2026-12-06 — /implement Phase 8: offers, the decline note, card previews and the offer search
 
 ### Transcript
@@ -35,7 +535,8 @@ Each entry has this shape:
 - **User messages:** copied word for word. Messages 1, 7 and 8 were pasted in. The others appear as typed. Message 6 begins with the interruption marker Claude Code recorded when the user dismissed a tool call.
 - **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
 - **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`. After message 6, Claude asked its question again in a question dialog, which isn't a reply; it's summarized where it happened.
-- **Not included:** the final checks, staging, the secret scan, the commit and push, and Claude's final report, because this entry was written before them.
+- **Added after the commit:** Claude's progress lines after this entry was first written (the final checks, staging, the secret scan, and the commit and push) and Claude's final report, appended at the user's request after the Phase 8 commit (`b81f7da`) and left unstaged for Phase 9.
+- **Not included:** that request itself ("Append your final Phase 8 progress updates and completion report…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 8 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
 
 **1. User** (pasted):
@@ -523,6 +1024,53 @@ Now HANDOFF.md, rewritten for Phase 9.
 **Claude** (between tool calls):
 
 Now the PROMPTS.md entry, added at the top as the newest one, above the Phase 7 entry. As with Phase 7, it's written before the commit, so it can't include the final checks, staging, commit and push.
+
+*(Everything below in this transcript was added after the Phase 8 commit, `b81f7da`.)*
+
+**Claude** (between tool calls):
+
+Now the five checks, then a check that `.env` and the database are ignored.
+
+**Claude** (between tool calls):
+
+All five checks pass, and `.env` and `db.sqlite3` are both ignored. Staging the 17 files by name, then scanning the staged diff for secrets:
+
+**Claude** (between tool calls):
+
+The scan is clean:
+- The only matches are prose about secrets and privacy, the test password `x`, and a mention of CSRF tokens.
+- There are no keys, email addresses, local paths or names.
+- `.env` and `db.sqlite3` aren't staged.
+
+Committing from a message file, then pushing:
+
+**Claude:**
+
+Phase 8 is complete, committed as **`b81f7da`** and pushed to `origin/main`. I've stopped there and haven't started Phase 9.
+
+**What I updated:**
+- **`docs/verification/phase-08.md` (new):** your overall approval, quoted ("The search is much better, and everything looks good in my browser review."), plus:
+  - what was built
+  - the three TDD cycles and what made each pass
+  - both rounds of changes you asked for after your browser checks: the decline note with the card preview, then the offer search. For each it records what you asked for, what changed and how it was verified.
+  - the browser steps and what's still open
+- **Plan:** Phase 8 is marked complete, with a status note and all its checkboxes ticked, plus one item for your follow-up changes. The three new POST-only URLs are in the URL list, and Phase 9 is next.
+- **README:** the status now covers Phases 1 to 8, with a new Offers section and a link to the Phase 8 notes. Two known limitations changed: offers can only be declined until Phase 9 adds accepting, and a pending offer doesn't reserve its copy.
+- **`HANDOFF.md`:** rewritten for Phase 9 (accepting offers and reservations). It covers what Phase 8 built and the rules for Phase 9. One reminder there: when `free_copies()` starts counting trades, check that the tests that patch it still patch the right module.
+- **`PROMPTS.md`:**
+  - A new Phase 8 entry at the top, with this session's messages and my replies word for word, and a summary.
+  - The dismissed `git status` call is noted, with the question I asked again and your answer.
+  - Like the Phase 7 entry, it was written before the commit, so it doesn't include the final checks, the commit or this report.
+  - The commit also includes the addition to the Phase 7 entry that was left unstaged after the Phase 7 commit.
+
+**Before committing:**
+- I reran the five checks, and they all passed with 177 tests.
+- `.env` and `db.sqlite3` are ignored by Git and weren't staged. I staged the 17 Phase 8 files by name.
+- I scanned the staged changes for secrets and found none. The only matches were prose about secrets, the test password `x` and a mention of CSRF tokens. There were no keys, email addresses or local paths.
+
+**PRD:** I didn't change it. The decline note and the offer search change how the offer screens look, not what Phase 8 covers. "Pending offers don't reserve copies" was already in the PRD. Tell me if you'd like the follow-up changes added to its change log anyway.
+
+The working tree is clean and matches `origin/main`.
 
 ### Summary
 - **Outcome:**

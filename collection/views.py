@@ -242,6 +242,7 @@ def card_detail(request, pk):
     )
     refresh = refresh_if_due(entry)
     entry.free = free_copies(entry)
+    entry.reserved = entry.quantity - entry.free
     entry.active_listing = active_listings_by_entry(request.user).get(entry.pk)
     return render(
         request,

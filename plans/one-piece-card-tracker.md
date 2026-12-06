@@ -11,7 +11,8 @@
   - **Phase 6: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-06.md](../docs/verification/phase-06.md).
   - **Phase 7: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-07.md](../docs/verification/phase-07.md).
   - **Phase 8: complete** (2026-12-06). The user verified it in the browser in demo mode, after two rounds of changes they asked for. See [docs/verification/phase-08.md](../docs/verification/phase-08.md).
-  - **Next: Phase 9.**
+  - **Phase 9: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-09.md](../docs/verification/phase-09.md).
+  - **Next: Phase 10.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -67,6 +68,7 @@ Durable decisions that apply across all phases:
   - `/listings/`, `/listings/<pk>/`
   - `/listings/new/` and `/listings/<pk>/close/` (added in Phase 7, POST only)
   - `/listings/<pk>/offer/`, `/listings/offers/<pk>/withdraw/` and `/listings/offers/<pk>/decline/` (added in Phase 8, POST only)
+  - `/listings/offers/<pk>/accept/` (added in Phase 9, POST only)
   - `/trades/<pk>/`
   - Every state change is a POST with CSRF protection.
 - **Auth and authorization:**
@@ -435,23 +437,33 @@ Acceptance creates a `Trade` in one `IMMEDIATE` transaction. It rechecks free co
 
 This phase also sets up the overlapping-request tests. They use a file-backed SQLite test database and separate connections, one per thread.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-09.md](../docs/verification/phase-09.md).
+
+- **`Trade` model** (migration `trading/0003_trade`): its accepted offer and listing, and each side's collector, `CardVariant`, grade and nullable entry link. Status accepted, completed or cancelled (Phase 9 uses accepted). At most one accepted trade per listing.
+- **`free_copies()`** subtracts the accepted trades that use the entry on either side. Pending offers still reserve nothing.
+- **`accept_offer()`** in `trading/services.py`: one transaction, owner-scoped. It refuses before any write when the offer isn't pending, the listing isn't open, or either entry has zero free copies ("This card is currently reserved in another trade: <card>. The offer stays pending."). Then conditional updates accept the offer and move the listing to in trade, competing offers are declined, and the `Trade` is created. `remove_copies()`'s conditional update leaves reserved copies in place.
+- **After accepting, the owner returns to the listing** (user decision A): the In trade stamp and an Accepted offer card.
+- **A pending offer blocked by a reservation** (user decision B): both sides see a note that doesn't say which card or trade, Accept stays visible, and a refused acceptance leaves the offer pending.
+- **Test database:** the whole suite uses a git-ignored file, `test_db.sqlite3` (user approved). The overlapping-acceptance test uses two different listings whose offers compete for the same last copy (user). It passed on its first run, and fails 3 of 3 times under SQLite's default `DEFERRED` mode, so it does exercise the `IMMEDIATE` lock.
+- **New URL:** `/listings/offers/<pk>/accept/`, POST only.
+
 ### Automated checks
 
-- [ ] Acceptance is refused when the listed entry has zero free copies, and when the offered entry has zero free copies.
-- [ ] An entry with 2 copies and 1 reserved can still be accepted.
-- [ ] Accepting an offer that is already accepted or declined is refused through the conditional update.
-- [ ] Competing offers are declined with the right note.
-- [ ] An offer whose copy is reserved elsewhere stays pending, and can be accepted once that other trade is gone.
-- [ ] A removal that would use a reserved copy is refused.
-- [ ] The total still counts reserved copies.
-- [ ] **Overlapping acceptances:** two threads on separate database connections compete for the last free copy. Exactly one succeeds, the other is refused with the reserved message, and the data stays consistent.
+- [x] Acceptance is refused when the listed entry has zero free copies, and when the offered entry has zero free copies.
+- [x] An entry with 2 copies and 1 reserved can still be accepted.
+- [x] Accepting an offer that is already accepted or declined is refused through the conditional update.
+- [x] Competing offers are declined with the right note.
+- [x] An offer whose copy is reserved elsewhere stays pending, and can be accepted once that other trade is gone. **The "once that other trade is gone" half** is shown with a second copy freeing the entry, since trades can't end until Phases 10 and 11. Phase 10's cancellation tests should cover it directly.
+- [x] A removal that would use a reserved copy is refused.
+- [x] The total still counts reserved copies.
+- [x] **Overlapping acceptances:** two threads on separate database connections compete for the last free copy. Exactly one succeeds, the other is refused with the reserved message, and the data stays consistent.
 
 ### Browser verification
 
-- [ ] As A, accept B's offer. Check that the tile shows the copy as reserved, and that a competing offer from C is declined with "the owner accepted another offer".
-- [ ] Try to remove the reserved copy and check that it's refused.
-- [ ] Set up an offered entry with no free copy and try to accept it. Check for the reserved message. Then repeat with an entry that has 2 copies and 1 reserved, and check that acceptance succeeds.
-- [ ] Check that the collection total still counts the reserved copy.
+- [x] As A, accept B's offer. Check that the tile shows the copy as reserved, and that a competing offer from C is declined with "the owner accepted another offer".
+- [x] Try to remove the reserved copy and check that it's refused.
+- [x] Set up an offered entry with no free copy and try to accept it. Check for the reserved message. Then repeat with an entry that has 2 copies and 1 reserved, and check that acceptance succeeds.
+- [x] Check that the collection total still counts the reserved copy.
 
 ---
 

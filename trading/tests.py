@@ -1,16 +1,23 @@
+import datetime
+import threading
+import time
+from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
-from django.test import Client, TestCase
+from django.db import IntegrityError, connection, transaction
+from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
+from django.utils import timezone
 
+from catalog.models import PriceEstimate
 from collection.availability import free_copies
 from collection.grades import UNGRADED
 from collection.models import CollectionEntry
 from collection.tests import make_variant, message_texts
 
-from .models import Listing, Offer
+from .models import Listing, Offer, Trade
+from .services import OfferRefused, accept_offer, make_offer
 
 User = get_user_model()
 
@@ -1156,6 +1163,515 @@ class OfferPreviewTests(OfferTestCase):
             "Foil",
             "PSA 10",
         )
+
+
+class AcceptOfferTests(OfferTestCase):
+    def accept(self, client, offer):
+        return client.post(reverse("trading:accept_offer", args=[offer.pk]), follow=True)
+
+    def test_accepting_creates_the_trade_puts_the_listing_in_trade_and_declines_the_rest(self):
+        """Phase 9, TDD behaviour 1."""
+        # Usopp and Zoro both offer on Nami's listing.
+        zoro_user = User.objects.create_user(username="zoro", password="x")
+        zoro = Client()
+        zoro.force_login(zoro_user)
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        self.offer(
+            zoro, self.listing, self.make_entry(zoro_user, self.sniper, company="PSA", grade="9")
+        )
+        usopp_offer = Offer.objects.get(maker=self.maker)
+        zoro_offer = Offer.objects.get(maker=zoro_user)
+
+        # Only the listing owner can accept: the maker and a third collector get
+        # a 404, and nothing changes.
+        for client in (self.maker_client, zoro):
+            with self.subTest(client=client):
+                response = client.post(reverse("trading:accept_offer", args=[usopp_offer.pk]))
+                self.assertEqual(response.status_code, 404)
+        self.assertFalse(Trade.objects.exists())
+        self.assertEqual(Offer.objects.filter(status=Offer.PENDING).count(), 2)
+
+        # Nami accepts Usopp's offer and lands back on her listing.
+        response = self.accept(self.owner_client, usopp_offer)
+
+        self.assertRedirects(response, reverse("trading:detail", args=[self.listing.pk]))
+        self.assertIn(
+            "Accepted usopp's offer of Sniper King (Ungraded) for Captain Redbeard (Ungraded).",
+            message_texts(response),
+        )
+        # One trade with both collectors and both cards at their grades.
+        trade = Trade.objects.get()
+        self.assertEqual(
+            (trade.offer, trade.listing, trade.status),
+            (usopp_offer, self.listing, Trade.ACCEPTED),
+        )
+        self.assertEqual(
+            (trade.owner, trade.owner_variant, trade.owner_grade_label, trade.owner_entry),
+            (self.owner, self.variant, "Ungraded", self.listed_entry),
+        )
+        self.assertEqual(
+            (trade.maker, trade.maker_variant, trade.maker_grade_label, trade.maker_entry),
+            (self.maker, self.sniper, "Ungraded", self.offered_entry),
+        )
+        # The offer is accepted, the listing is in trade, and Zoro's offer is
+        # declined because the owner accepted another.
+        usopp_offer.refresh_from_db()
+        self.assertEqual(usopp_offer.status, Offer.ACCEPTED)
+        self.assertIsNotNone(usopp_offer.resolved_at)
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.status, Listing.IN_TRADE)
+        zoro_offer.refresh_from_db()
+        self.assertEqual(
+            (zoro_offer.status, zoro_offer.decline_reason),
+            (Offer.DECLINED, Offer.ACCEPTED_ANOTHER),
+        )
+        self.assertEqual(zoro_offer.status_label, "Declined: the owner accepted another offer")
+        self.assertIsNotNone(zoro_offer.resolved_at)
+
+        # Accepting it again, or accepting the declined offer, is refused and
+        # changes nothing.
+        for offer, status in ((usopp_offer, Offer.ACCEPTED), (zoro_offer, Offer.DECLINED)):
+            with self.subTest(offer=offer.maker.username):
+                response = self.accept(self.owner_client, offer)
+                self.assertIn(
+                    "That offer is no longer pending. Nothing changed.", message_texts(response)
+                )
+                offer.refresh_from_db()
+                self.assertEqual(offer.status, status)
+        self.assertEqual(Trade.objects.count(), 1)
+
+    def test_a_pending_offer_on_a_listing_no_longer_open_is_refused_and_nothing_changes(self):
+        # Closing a listing normally declines its offers, so the stale pending
+        # offer is set up directly. The offer is accepted first inside the
+        # transaction, so its staying pending also shows the rollback.
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        offer = Offer.objects.get()
+        for status in (Listing.CLOSED, Listing.IN_TRADE, Listing.COMPLETED):
+            with self.subTest(status=status):
+                Listing.objects.filter(pk=self.listing.pk).update(status=status)
+
+                response = self.accept(self.owner_client, offer)
+
+                self.assertRedirects(response, reverse("trading:detail", args=[self.listing.pk]))
+                self.assertIn(
+                    "That listing is no longer open. Nothing changed.", message_texts(response)
+                )
+                offer.refresh_from_db()
+                self.assertEqual((offer.status, offer.resolved_at), (Offer.PENDING, None))
+                self.listing.refresh_from_db()
+                self.assertEqual(self.listing.status, status)
+                self.assertFalse(Trade.objects.exists())
+
+    def test_accepting_is_post_only_csrf_protected_and_needs_sign_in(self):
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        offer = Offer.objects.get()
+        url = reverse("trading:accept_offer", args=[offer.pk])
+
+        self.assertEqual(self.owner_client.get(url).status_code, 405)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.owner)
+        self.assertEqual(csrf_client.post(url).status_code, 403)
+        self.assertRedirects(Client().post(url), f"{reverse('accounts:login')}?next={url}")
+        self.assertEqual(
+            self.owner_client.post(reverse("trading:accept_offer", args=[99999])).status_code, 404
+        )
+
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, Offer.PENDING)
+        self.assertFalse(Trade.objects.exists())
+
+
+class ReservationTests(OfferTestCase):
+    RESERVED = "This card is currently reserved in another trade: {card}. The offer stays pending."
+
+    def accept(self, offer):
+        return self.owner_client.post(reverse("trading:accept_offer", args=[offer.pk]), follow=True)
+
+    def refresh(self, *items):
+        for item in items:
+            item.refresh_from_db()
+
+    def test_acceptance_reserves_both_copies_and_is_refused_only_at_zero_free(self):
+        """Phase 9, TDD behaviour 2."""
+        # The offered side. Usopp's only Sniper King is offered on two of Nami's
+        # listings; pending offers reserve nothing, so both are allowed.
+        second_listing = self.make_listing(
+            self.make_entry(self.owner, self.variant, company="PSA", grade="10")
+        )
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        self.offer(self.maker_client, second_listing, self.offered_entry)
+        first, second = (
+            Offer.objects.get(listing=self.listing),
+            Offer.objects.get(listing=second_listing),
+        )
+        self.assertEqual(free_copies(self.offered_entry), 1)
+
+        self.accept(first)
+
+        # Accepting reserves one copy of each entry: both now have none free.
+        self.refresh(self.offered_entry, self.listed_entry)
+        self.assertEqual(free_copies(self.offered_entry), 0)
+        self.assertEqual(free_copies(self.listed_entry), 0)
+
+        # Accepting the second offer would need Usopp's reserved copy: refused,
+        # the offer stays pending, the listing stays open, and no trade is made.
+        response = self.accept(second)
+
+        self.assertIn(self.RESERVED.format(card="Sniper King (Ungraded)"), message_texts(response))
+        self.refresh(second, second_listing)
+        self.assertEqual((second.status, second.resolved_at), (Offer.PENDING, None))
+        self.assertEqual(second_listing.status, Listing.OPEN)
+        self.assertEqual(Trade.objects.count(), 1)
+
+        # Removing the reserved copy is refused too.
+        response = self.maker_client.post(
+            reverse("collection:remove", args=[self.offered_entry.pk]), {"count": 1}, follow=True
+        )
+        self.assertIn(
+            "You can't remove 1 copy of Sniper King (Ungraded). Only 0 are free to remove. "
+            "Nothing was removed.",
+            message_texts(response),
+        )
+        self.refresh(self.offered_entry)
+        self.assertEqual(self.offered_entry.quantity, 1)
+
+        # The listed side. Nami's only CGC 8 Captain Redbeard is listed, and is
+        # also reserved by a trade she made as an offer maker on Zoro's listing.
+        zoro_user = User.objects.create_user(username="zoro", password="x")
+        zoro = Client()
+        zoro.force_login(zoro_user)
+        nami_cgc = self.make_entry(self.owner, self.variant, company="CGC", grade="8")
+        nami_listing = self.make_listing(nami_cgc)
+        zoro_listing = self.make_listing(self.make_entry(zoro_user, self.sniper))
+        self.offer(self.owner_client, zoro_listing, nami_cgc)
+        zoro.post(
+            reverse("trading:accept_offer", args=[Offer.objects.get(listing=zoro_listing).pk])
+        )
+        self.assertEqual(free_copies(nami_cgc), 0)
+        usopp_psa = self.make_entry(self.maker, self.sniper, company="PSA", grade="9")
+        self.offer(self.maker_client, nami_listing, usopp_psa)
+        on_reserved_listing = Offer.objects.get(listing=nami_listing)
+
+        response = self.accept(on_reserved_listing)
+
+        self.assertIn(
+            self.RESERVED.format(card="Captain Redbeard (CGC 8)"), message_texts(response)
+        )
+        self.refresh(on_reserved_listing, nami_listing)
+        self.assertEqual(on_reserved_listing.status, Offer.PENDING)
+        self.assertEqual(nami_listing.status, Listing.OPEN)
+        self.assertEqual(Trade.objects.count(), 2)
+
+        # Two copies with one reserved still leaves one free: acceptance works.
+        # Usopp's two BGS 9 Sniper Kings are offered on two more of Nami's listings.
+        usopp_pair = self.make_entry(self.maker, self.sniper, quantity=2, company="BGS", grade="9")
+        listings = [
+            self.make_listing(self.make_entry(self.owner, self.sniper, company=company, grade="7"))
+            for company in ("PSA", "BGS")
+        ]
+        for listing in listings:
+            self.offer(self.maker_client, listing, usopp_pair)
+        pair_offers = [Offer.objects.get(listing=listing) for listing in listings]
+
+        self.accept(pair_offers[0])
+        self.refresh(usopp_pair)
+        self.assertEqual(free_copies(usopp_pair), 1)
+        self.accept(pair_offers[1])
+
+        self.refresh(*pair_offers)
+        self.assertEqual([offer.status for offer in pair_offers], [Offer.ACCEPTED] * 2)
+        self.refresh(usopp_pair)
+        self.assertEqual(free_copies(usopp_pair), 0)
+        self.assertEqual(Trade.objects.count(), 4)
+
+
+class ReservationEdgeTests(OfferTestCase):
+    RESERVED = ReservationTests.RESERVED
+    accept = ReservationTests.accept
+
+    def reserve_usopps_card(self, quantity):
+        """Usopp's Sniper King, with `quantity` copies, is reserved by a trade with Nami."""
+        CollectionEntry.objects.filter(pk=self.offered_entry.pk).update(quantity=quantity)
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        self.accept(Offer.objects.get(listing=self.listing))
+        self.offered_entry.refresh_from_db()
+
+    def test_a_refused_acceptance_leaves_competing_offers_pending(self):
+        # Both offers on the second listing are made before Usopp's copy is
+        # reserved, since a reserved copy can't be offered.
+        zoro_user = User.objects.create_user(username="zoro", password="x")
+        zoro = Client()
+        zoro.force_login(zoro_user)
+        second_listing = self.make_listing(
+            self.make_entry(self.owner, self.variant, company="PSA", grade="10")
+        )
+        self.offer(self.maker_client, second_listing, self.offered_entry)
+        self.offer(zoro, second_listing, self.make_entry(zoro_user, self.sniper))
+        usopp_offer = Offer.objects.get(listing=second_listing, maker=self.maker)
+        self.reserve_usopps_card(quantity=1)
+
+        response = self.accept(usopp_offer)
+
+        self.assertIn(self.RESERVED.format(card="Sniper King (Ungraded)"), message_texts(response))
+        self.assertEqual(
+            sorted(second_listing.offers.values_list("status", "decline_reason")),
+            [(Offer.PENDING, ""), (Offer.PENDING, "")],
+        )
+        second_listing.refresh_from_db()
+        self.assertEqual(second_listing.status, Listing.OPEN)
+        self.assertEqual(Trade.objects.count(), 1)
+
+    def test_with_two_copies_and_one_reserved_the_free_copy_can_be_removed(self):
+        self.reserve_usopps_card(quantity=2)
+        self.assertEqual(free_copies(self.offered_entry), 1)
+        url = reverse("collection:remove", args=[self.offered_entry.pk])
+
+        response = self.maker_client.post(url, {"count": 2}, follow=True)
+        self.assertIn(
+            "You can't remove 2 copies of Sniper King (Ungraded). Only 1 is free to remove. "
+            "Nothing was removed.",
+            message_texts(response),
+        )
+
+        response = self.maker_client.post(url, {"count": 1}, follow=True)
+        self.assertIn(
+            "Removed 1 copy of Sniper King (Ungraded). You now have 1.", message_texts(response)
+        )
+
+        response = self.maker_client.post(url, {"count": 1}, follow=True)
+        self.assertIn("Only 0 are free to remove.", message_texts(response)[0])
+        self.offered_entry.refresh_from_db()
+        self.assertEqual((self.offered_entry.quantity, free_copies(self.offered_entry)), (1, 0))
+
+    def test_a_deleted_entry_on_a_stale_pending_offer_is_refused(self):
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        offer = Offer.objects.get()
+        # Removal normally closes the offer first; delete the entry directly.
+        CollectionEntry.objects.filter(pk=self.offered_entry.pk).delete()
+
+        response = self.accept(offer)
+
+        self.assertIn(
+            "Sniper King (Ungraded) is no longer available. Nothing changed.",
+            message_texts(response),
+        )
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, Offer.PENDING)
+        self.assertFalse(Trade.objects.exists())
+
+
+class AcceptedScreensTests(OfferTestCase):
+    """What the owner and the maker see before and after an acceptance."""
+
+    NOTE = "A card in this offer is currently reserved in another trade"
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("trading:detail", args=[self.listing.pk])
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        self.pending = Offer.objects.get()
+
+    def accept(self, offer=None):
+        return self.owner_client.post(
+            reverse("trading:accept_offer", args=[(offer or self.pending).pk]), follow=True
+        )
+
+    def test_the_owner_sees_accept_and_decline_on_each_pending_offer_without_a_note(self):
+        response = self.owner_client.get(self.url)
+
+        self.assertContains(response, reverse("trading:accept_offer", args=[self.pending.pk]))
+        self.assertContains(response, reverse("trading:decline_offer", args=[self.pending.pk]))
+        self.assertNotContains(response, self.NOTE)
+        self.assertNotContains(response, "Accepting offers arrives in a later version.")
+        self.assertNotContains(self.maker_client.get(self.url), self.NOTE)
+
+    def test_after_accepting_the_owner_sees_in_trade_and_the_accepted_offer_card(self):
+        response = self.accept()
+
+        self.assertRedirects(response, self.url)
+        self.assertContains(response, '<span class="stamp">In trade</span>', html=True)
+        html = response.content.decode()
+        card = html[html.index('id="accepted-offer"') :]
+        self.assertIn('class="card-name">Sniper King</dd>', card)
+        self.assertIn("<strong>Grade:</strong> Ungraded", card)
+        self.assertIn("<strong>Offered by:</strong> usopp", card)
+        self.assertIn("Accepted: trade in progress", card)
+        # No more Accept, Decline or Close: the listing is in trade.
+        self.assertNotContains(response, "Pending offers")
+        self.assertNotContains(response, reverse("trading:accept_offer", args=[self.pending.pk]))
+        self.assertNotContains(response, "Close this listing")
+
+    def test_your_offers_shows_accepted_for_the_winner_and_the_decline_for_the_rest(self):
+        zoro_user = User.objects.create_user(username="zoro", password="x")
+        zoro = Client()
+        zoro.force_login(zoro_user)
+        self.offer(zoro, self.listing, self.make_entry(zoro_user, self.sniper))
+
+        self.accept()
+
+        response = self.maker_client.get(reverse("trading:index"))
+        self.assertContains(response, "Accepted: trade in progress")
+        self.assertContains(response, "One copy of each card is reserved for this trade.")
+        self.assertNotContains(response, reverse("trading:withdraw_offer", args=[self.pending.pk]))
+        response = zoro.get(reverse("trading:index"))
+        self.assertContains(response, "Declined: the owner accepted another offer")
+        # An in-trade listing is the owner's business: others, the maker included, get a 404.
+        self.assertEqual(self.maker_client.get(self.url).status_code, 404)
+        self.assertEqual(zoro.get(self.url).status_code, 404)
+
+    def test_a_reserved_card_shows_the_note_to_both_sides_and_accept_stays_visible(self):
+        # Usopp's only Sniper King is also offered on a second listing, which
+        # Nami accepts first. Then this offer is blocked.
+        second = self.make_listing(
+            self.make_entry(self.owner, self.variant, company="PSA", grade="10")
+        )
+        self.offer(self.maker_client, second, self.offered_entry)
+        self.accept(Offer.objects.get(listing=second))
+
+        owner_page = self.owner_client.get(self.url)
+        self.assertContains(owner_page, self.NOTE)
+        self.assertContains(owner_page, reverse("trading:accept_offer", args=[self.pending.pk]))
+        maker_page = self.maker_client.get(self.url)
+        self.assertContains(maker_page, self.NOTE)
+        self.assertContains(maker_page, "Pending")
+        self.assertContains(self.maker_client.get(reverse("trading:index")), self.NOTE, count=1)
+
+        # Clicking Accept anyway gives the clear refusal, and the offer stays pending.
+        response = self.accept()
+        self.assertRedirects(response, self.url)
+        self.assertIn(
+            "This card is currently reserved in another trade: Sniper King (Ungraded). "
+            "The offer stays pending.",
+            message_texts(response),
+        )
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Offer.PENDING)
+
+    def test_both_collections_show_the_reserved_copy_and_the_total_still_counts_it(self):
+        PriceEstimate.objects.create(
+            variant=self.variant,
+            price=Decimal("4.00"),
+            as_of=datetime.date(2026, 12, 1),
+            source="tcgapi",
+            # Checked just now, so opening card detail doesn't refresh it.
+            last_success_at=timezone.now(),
+            last_attempt_at=timezone.now(),
+        )
+        # Nami has two Captain Redbeards, so one stays available after acceptance.
+        CollectionEntry.objects.filter(pk=self.listed_entry.pk).update(quantity=2)
+
+        self.accept()
+
+        for client, entry, quantity, available in (
+            (self.owner_client, self.listed_entry, 2, 1),
+            (self.maker_client, self.offered_entry, 1, 0),
+        ):
+            with self.subTest(owner=entry.owner.username):
+                page = client.get(reverse("collection:index"))
+                tile = page.content.decode()
+                tile = tile[tile.index(f'id="entry-{entry.pk}"') :]
+                self.assertIn(f"Quantity: {quantity}</p>", tile)
+                self.assertIn('<span class="badge">1 reserved</span>', tile)
+                self.assertIn(f'<span class="badge">{available} available</span>', tile)
+                detail = client.get(reverse("collection:detail", args=[entry.pk]))
+                self.assertContains(
+                    detail,
+                    f"<strong>Reserved in trades:</strong> 1 · <strong>Available:</strong> "
+                    f"{available}",
+                )
+
+        # The reserved copy still counts toward Nami's collection value.
+        total = self.owner_client.get(reverse("collection:index")).context["total"]
+        self.assertEqual((total.value, total.covered, total.copies), (Decimal("8.00"), 2, 2))
+
+        # Usopp's only copy is reserved, so it can't be listed again.
+        page = self.maker_client.get(reverse("collection:detail", args=[self.offered_entry.pk]))
+        self.assertNotContains(page, f'action="{reverse("trading:create")}"')
+
+
+class OverlappingAcceptanceTests(TransactionTestCase):
+    """Two acceptances on separate database connections, one per thread.
+
+    TransactionTestCase commits each write, so the threads' connections really
+    share the file-backed test database and its IMMEDIATE write lock.
+    """
+
+    def test_two_acceptances_competing_for_the_last_free_copy(self):
+        """Phase 9, TDD behaviour 3."""
+        owner = User.objects.create_user(username="nami", password="x")
+        maker = User.objects.create_user(username="usopp", password="x")
+        redbeard = make_variant()
+        sniper = make_variant(provider_id="demo-st99-001", name="Sniper King", number="ST99-001")
+        # Usopp's only Sniper King is offered on two of Nami's listings, each
+        # with its own listed card, so only the offered copy is contested.
+        last_copy = CollectionEntry.objects.create(owner=maker, variant=sniper, quantity=1)
+        offers = []
+        for company, grade in ((UNGRADED, ""), ("PSA", "10")):
+            listed = CollectionEntry.objects.create(
+                owner=owner, variant=redbeard, grading_company=company, grade=grade, quantity=1
+            )
+            listing = Listing.objects.create(
+                owner=owner,
+                variant=redbeard,
+                grading_company=company,
+                grade=grade,
+                entry=listed,
+            )
+            offers.append(make_offer(maker, listing.pk, last_copy.pk))
+
+        # Both threads start together. A short pause after each free-copy read
+        # widens the window in which, without the write lock, both would see
+        # the last copy as free.
+        start = threading.Barrier(2)
+        results = {}
+
+        def slow_free_copies(entry):
+            free = free_copies(entry)
+            time.sleep(0.2)
+            return free
+
+        def accept(offer):
+            try:
+                start.wait(timeout=5)
+                trade = accept_offer(owner, offer.pk)
+                results[offer.pk] = ("accepted", trade.pk)
+            except OfferRefused as refusal:
+                results[offer.pk] = ("refused", str(refusal))
+            except Exception as error:  # noqa: BLE001 - reported by the assertions below
+                results[offer.pk] = ("error", repr(error))
+            finally:
+                connection.close()  # this thread's own connection
+
+        with mock.patch("trading.services.free_copies", side_effect=slow_free_copies):
+            threads = [threading.Thread(target=accept, args=(offer,)) for offer in offers]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+        # Exactly one acceptance succeeds; the other gets the reserved message.
+        outcomes = sorted(results[offer.pk][0] for offer in offers)
+        self.assertEqual(outcomes, ["accepted", "refused"], results)
+        winner, loser = sorted(offers, key=lambda offer: results[offer.pk][0])
+        self.assertEqual(
+            results[loser.pk][1],
+            "This card is currently reserved in another trade: Sniper King (Ungraded). "
+            "The offer stays pending.",
+        )
+
+        # The data stays consistent: one trade, the winner accepted and its
+        # listing in trade, the loser still pending on a listing still open.
+        trade = Trade.objects.get()
+        self.assertEqual((trade.offer_id, trade.pk), (winner.pk, results[winner.pk][1]))
+        for offer, offer_status, listing_status in (
+            (winner, Offer.ACCEPTED, Listing.IN_TRADE),
+            (loser, Offer.PENDING, Listing.OPEN),
+        ):
+            offer.refresh_from_db()
+            offer.listing.refresh_from_db()
+            self.assertEqual((offer.status, offer.listing.status), (offer_status, listing_status))
+        last_copy.refresh_from_db()
+        self.assertEqual((last_copy.quantity, free_copies(last_copy)), (1, 0))
 
 
 class OfferSearchTests(OfferTestCase):
