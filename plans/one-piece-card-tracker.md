@@ -4,7 +4,8 @@
 
 - **Status:** The 12-phase plan was approved by the user on 2026-12-03.
   - **Phase 1: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-01.md](../docs/verification/phase-01.md).
-  - **Next: Phase 2.**
+  - **Phase 2: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-02.md](../docs/verification/phase-02.md).
+  - **Next: Phase 3.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -124,28 +125,34 @@ Confirm saves the `CardVariant` locally and creates the entry or raises its quan
 
 **Open decision applied:** the grading companies and half grades use the approved default list (PSA, BGS, CGC, Other, grades 1–10 in half steps), kept in one place so it is easy to change. Revisit only if the list needs to change.
 
+**Status: complete (2026-12-06).** Results are in [docs/verification/phase-02.md](../docs/verification/phase-02.md).
+
+- **Selection token:** the chosen search result reaches the confirm step in a signed token, so selecting writes nothing and costs no second provider request. At the user's request it is tied to the signed-in collector and expires after 10 minutes. An expired or invalid token returns to search with a message and writes nothing.
+- **Ungraded** is stored as `UNGRADED` with an empty grade, never NULL. The database enforces one entry per owner, printing and grade; a grade that matches the company; and a quantity of at least 0.
+- **Still unverified:** the live TCG API response format. The client reads rows from the response's `data` key and has been tested only against a mocked response. The optional live check wasn't run.
+
 ### Automated checks
 
-- [ ] There is only one entry per owner, variant and grade, including Ungraded. A database constraint enforces this.
-- [ ] Adding an existing printing and grade raises its quantity. A different grade creates a new entry.
-- [ ] Only Confirm writes to the database. Cancel and Back write nothing.
-- [ ] Grade validation: Ungraded has no grade, every other company requires a grade from 1 to 10 in half steps, and other values are rejected.
-- [ ] Owner scoping: one user can't see or confirm into another user's entries.
-- [ ] Saving works with no price.
-- [ ] Selecting a real provider without its key shows the setup message.
-- [ ] The TCG API catalog client maps a mocked response, including the name suffixes and null prices. No real HTTP call is made.
+- [x] There is only one entry per owner, variant and grade, including Ungraded. A database constraint enforces this.
+- [x] Adding an existing printing and grade raises its quantity. A different grade creates a new entry.
+- [x] Only Confirm writes to the database. Cancel and Back write nothing.
+- [x] Grade validation: Ungraded has no grade, every other company requires a grade from 1 to 10 in half steps, and other values are rejected.
+- [x] Owner scoping: one user can't see or confirm into another user's entries.
+- [x] Saving works with no price.
+- [x] Selecting a real provider without its key shows the setup message.
+- [x] The TCG API catalog client maps a mocked response, including the name suffixes and null prices. No real HTTP call is made.
 
 ### Browser verification
 
-- [ ] In demo mode, search for **OP99-001**. Check that both "Captain Redbeard" and "Captain Redbeard (Parallel)" appear, each with its set, rarity and finish, and the mock image or a placeholder.
-- [ ] Select the regular printing, then Cancel. Check that My Collection hasn't changed.
-- [ ] Confirm it as Ungraded. Add it again and check that its quantity goes to 2.
-- [ ] Add the same printing as PSA 10. Check that it appears as a separate entry.
-- [ ] Add the parallel. Check that it appears as its own entry.
-- [ ] Search by name as well as by number.
-- [ ] Sign in as a second user and check that the first user's entries aren't visible.
-- [ ] Set a real catalog provider with no key and check the setup message.
-- [ ] **Optional live check**, recorded in the live provider notes: one TCG API search through the real client.
+- [x] In demo mode, search for **OP99-001**. Check that both "Captain Redbeard" and "Captain Redbeard (Parallel)" appear, each with its set, rarity and finish, and the mock image or a placeholder.
+- [x] Select the regular printing, then Cancel. Check that My Collection hasn't changed.
+- [x] Confirm it as Ungraded. Add it again and check that its quantity goes to 2.
+- [x] Add the same printing as PSA 10. Check that it appears as a separate entry.
+- [x] Add the parallel. Check that it appears as its own entry.
+- [x] Search by name as well as by number.
+- [x] Sign in as a second user and check that the first user's entries aren't visible.
+- [x] Set a real catalog provider with no key and check the setup message.
+- [ ] **Optional live check**, recorded in the live provider notes: one TCG API search through the real client. **Not run.** The live response format stays unverified.
 
 ---
 

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 350" role="img" aria-label="Demo mock card: Captain Redbeard, OP99-001 · PARALLEL">
+  <rect x="2" y="2" width="246" height="346" rx="14" fill="#b3262d"/>
+  <rect x="14" y="14" width="222" height="322" rx="8" fill="#f3e8cf"/>
+  <rect x="26" y="52" width="198" height="170" rx="4" fill="#1f4f8a"/>
+  <circle cx="125" cy="137" r="52" fill="#f3e8cf" opacity=".85"/>
+  <path d="M95 160 L125 100 L155 160 Z" fill="#b3262d"/>
+  <g stroke="#f3e8cf" stroke-width="3" opacity=".7"><line x1="26" y1="60" x2="80" y2="52"/><line x1="170" y1="222" x2="224" y2="200"/><line x1="26" y1="200" x2="60" y2="222"/></g>
+  <text x="125" y="40" text-anchor="middle" font-family="Georgia, serif" font-size="17" font-weight="bold" fill="#2b2118">Captain Redbeard</text>
+  <text x="125" y="250" text-anchor="middle" font-family="Georgia, serif" font-size="15" fill="#2b2118">OP99-001 · PARALLEL</text>
+  <text x="125" y="290" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#8a1b21" letter-spacing="6">DEMO</text>
+  <text x="125" y="318" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#5a4630">Self-made mock card, not a real card</text>
+</svg>

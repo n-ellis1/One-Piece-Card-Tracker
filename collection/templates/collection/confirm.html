@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Confirm card · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <h1>Confirm this printing</h1>
+  <p class="lede">Check the printing and grade. Only <strong>Confirm</strong> adds it to your collection.</p>
+
+  <section class="paper-panel confirm-panel">
+    {% include "collection/includes/card_summary.html" %}
+
+    <h2>Grade</h2>
+    <form method="get" action="{% url 'collection:confirm' %}" class="grade-form">
+      <input type="hidden" name="t" value="{{ token }}">
+      <input type="hidden" name="q" value="{{ query }}">
+      {% include "includes/form_fields.html" %}
+      <button type="submit" class="btn btn-secondary">Update grade</button>
+    </form>
+
+    <h2>What you already own</h2>
+    {% if owned %}
+      <ul>
+        {% for entry in owned %}
+          <li>{{ entry.grade_label }}: {{ entry.quantity }} cop{{ entry.quantity|pluralize:"y,ies" }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>You don't own this printing yet.</p>
+    {% endif %}
+
+    {% if projection %}
+      <p class="projection">
+        {% if projection.current %}
+          You already own {{ projection.current }} at {{ projection.label }}. Confirming makes it <strong>{{ projection.after }}</strong>.
+        {% else %}
+          Confirming adds a new entry: <strong>{{ projection.label }}, quantity 1</strong>.
+        {% endif %}
+      </p>
+      <div class="confirm-actions">
+        <form method="post" action="{% url 'collection:confirm' %}">
+          {% csrf_token %}
+          <input type="hidden" name="t" value="{{ token }}">
+          <input type="hidden" name="q" value="{{ query }}">
+          <input type="hidden" name="grading_company" value="{{ projection.company }}">
+          <input type="hidden" name="grade" value="{{ projection.grade }}">
+          <button type="submit" class="btn">Confirm</button>
+        </form>
+        <a class="btn btn-secondary" href="{% url 'collection:search' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Back to results</a>
+        <a class="btn btn-secondary" href="{% url 'collection:index' %}">Cancel</a>
+      </div>
+    {% else %}
+      <p class="notice">Fix the grade above, then choose <strong>Update grade</strong> to continue.</p>
+      <div class="confirm-actions">
+        <a class="btn btn-secondary" href="{% url 'collection:search' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Back to results</a>
+        <a class="btn btn-secondary" href="{% url 'collection:index' %}">Cancel</a>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

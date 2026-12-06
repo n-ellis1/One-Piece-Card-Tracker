@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 350" role="img" aria-label="Demo mock card: Shipwright Bram, ST99-001">
+  <rect x="2" y="2" width="246" height="346" rx="14" fill="#6b4a2b"/>
+  <rect x="14" y="14" width="222" height="322" rx="8" fill="#f3e8cf"/>
+  <rect x="26" y="52" width="198" height="170" rx="4" fill="#d9bf8c"/>
+  <circle cx="125" cy="137" r="52" fill="#f3e8cf" opacity=".85"/>
+  <path d="M95 160 L125 100 L155 160 Z" fill="#6b4a2b"/>
+  
+  <text x="125" y="40" text-anchor="middle" font-family="Georgia, serif" font-size="17" font-weight="bold" fill="#2b2118">Shipwright Bram</text>
+  <text x="125" y="250" text-anchor="middle" font-family="Georgia, serif" font-size="15" fill="#2b2118">ST99-001</text>
+  <text x="125" y="290" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#8a1b21" letter-spacing="6">DEMO</text>
+  <text x="125" y="318" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#5a4630">Self-made mock card, not a real card</text>
+</svg>

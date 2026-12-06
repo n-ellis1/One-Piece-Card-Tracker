@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "accounts",
+    "catalog",
     "collection",
 ]
 
@@ -136,3 +137,10 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+
+# Providers. Each role is chosen explicitly; demo needs no keys. A real
+# provider without its key shows a setup message and never falls back to demo.
+
+CATALOG_PROVIDER = os.environ.get("CATALOG_PROVIDER", "demo").strip().lower()
+TCGAPI_KEY = os.environ.get("TCGAPI_KEY", "").strip()

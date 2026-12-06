@@ -176,3 +176,46 @@ h2 { margin: 0 0 8px; font-size: 1.3rem; }
   margin-bottom: 8px;
 }
 .message-error { border-left-color: var(--red-dark); }
+
+/* Phase 2: search, candidates, confirm and the plain entry list */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.btn-secondary { background: var(--white); color: var(--red-dark); border-color: var(--red-dark); text-decoration: none; display: inline-block; }
+.btn-secondary:hover { background: var(--tan-light); color: var(--ink); }
+a.btn { text-decoration: none; display: inline-block; }
+.field select {
+  padding: 8px 10px; font: inherit; color: var(--ink);
+  background: var(--white); border: 2px solid var(--tan-dark); border-radius: 4px;
+}
+.search-form { margin-bottom: 24px; max-width: 560px; }
+.results { margin-bottom: 24px; }
+.candidate-list, .entry-list { list-style: none; padding: 0; display: grid; gap: 16px; }
+.candidate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.card-summary { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.card-art img { display: block; border-radius: 6px; }
+.card-placeholder {
+  width: 125px; height: 175px; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 8px; border: 2px dashed var(--tan-dark); border-radius: 6px;
+  background: var(--tan-light); color: var(--muted); font-size: .9rem;
+}
+.card-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
+.card-facts dt { font-weight: bold; color: var(--muted); }
+.card-facts dd { margin: 0; }
+.card-facts .card-name { grid-column: 1 / -1; font-size: 1.15rem; font-weight: bold; }
+.demo-label {
+  flex-basis: 100%; margin: 0; font-size: .9rem; font-weight: bold;
+  color: var(--red-dark); border: 2px solid var(--red-dark); padding: 2px 8px; width: fit-content;
+}
+.confirm-panel { max-width: 720px; }
+.confirm-panel h2 { margin-top: 20px; }
+.grade-form .field select { min-width: 200px; }
+.projection { font-size: 1.1rem; background: var(--white); border-left: 4px solid var(--red); padding: 8px 12px; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.confirm-actions form { margin: 0; }
+.setup-message {
+  background: var(--white); border: 3px solid var(--red-dark);
+  padding: 12px 16px; margin-bottom: 16px;
+}
+.message-success { border-left-color: var(--tan-dark); }

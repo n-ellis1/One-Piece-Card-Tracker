@@ -28,6 +28,379 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 2: manual search, confirm and saved entries (demo catalog)
+
+### Transcript
+
+- **User messages:** copied word for word. Message 1 was pasted in. Whether messages 2 to 6 were typed or pasted isn't known.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. The real TCG API client was never called; every test mocks it.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 2
+>
+> Read HANDOFF.md to get caught up. Let’s build the manual search flow
+> with the demo catalog. I should be able to search by name or card number,
+> pick the exact printing and grade, and confirm it before it gets added
+> to My Collection. Adding the same printing and grade again should raise
+> the quantity.
+>
+> Stick to Phase 2. Pause after each failing TDD test so I can review it
+> before you write the fix. Run the required checks when you’re done
+> and tell me what to try in the browser. Wait for my approval before
+> marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+There's a project-local `implement` skill. Let me read it and the tdd skill, plus the existing code.
+
+**Claude** (between tool calls):
+
+I need the TCG API response shape for the real client. Let me check the research notes.
+
+**Claude:**
+
+I've read HANDOFF.md, the PRD, the plan, CLAUDE.md, the project's `/implement` and `/tdd` skills, and the Phase 1 code. Before writing any code, here's the design I'll build Phase 2 on and the TDD behaviors I'm proposing.
+
+**Design sketch (Phase 2 only)**
+- **`catalog` app:**
+  - **`CardVariant`** stores the provider, the provider ID, `tcgplayer_id`, the full name with its suffix, number, set, rarity, finish, image URL and a demo flag. It's unique per provider and provider ID, so demo rows never mix with live ones.
+  - **Provider interface:** `search(query)` returns plain candidate records. There's a demo catalog (fictional cards, including the OP99-001 "Captain Redbeard" pair, with self-made SVG mock images) and a TCG API client that uses only the standard library.
+  - **Provider choice:** `CATALOG_PROVIDER` in `.env`, with `demo` as the default in `.env.example`. If `tcgapi` is selected and `TCGAPI_KEY` is missing, the app shows the setup message and never falls back to demo data.
+- **Picking a printing without writing anything:** each search result's Select link carries the candidate's details in a signed token (`django.core.signing`, so nobody can tamper with it). The confirm page reads that token. This means no session or database write before Confirm, and no second TCG API request, which matters under the 100-a-day quota.
+- **Grades:** one module holds the companies (Ungraded, PSA, BGS, CGC, Other) and the grade values (1–10 in half steps).
+  - Ungraded is stored as company `UNGRADED` with an empty grade string, not NULL. The uniqueness rule can then catch duplicate Ungraded entries, as the PRD requires.
+  - A check constraint ties the two fields together.
+- **`CollectionEntry`:** owner, variant, company, grade, quantity and date added, with a unique constraint and a check that quantity is at least 0.
+- **My Collection:** a plain list of the signed-in user's entries, without poster styling yet.
+
+**Proposed TDD behaviors**
+
+1. **Confirm raises quantity for the same printing and grade, and creates a separate entry for a different grade.** This is the core rule you asked for, and the first confirm, the second confirm and a PSA 10 confirm give exact counts a test can check.
+2. **Grade validation:** Ungraded takes no grade, PSA, BGS, CGC and Other each need a grade from 1 to 10 in half steps, and anything else is rejected. A table of good and bad inputs defines this precisely, and it's easy to get subtly wrong (for example 10.5, 0.5 or "9.25").
+3. **The database refuses a second Ungraded entry for the same owner and printing.** This is the NULL-uniqueness trap the PRD calls out. A test that writes directly to the database, bypassing the views, proves the constraint itself holds.
+
+Everything else in Phase 2 gets ordinary tests: Cancel and Back write nothing, owner scoping, saving with no price, the setup message, the TCG API client mapping a mocked response, and search by name and number.
+
+Do you approve these three behaviors, or would you change any of them? Once you approve, I'll build the scaffolding and stop at the first failing test.
+
+**2. User:**
+
+> Yep, I approve all three. One detail for the signed selection token: tie it to the signed-in collector and give it a short expiration. If it expires, send me back to search with a clear message and leave my collection alone. Go ahead with the Phase 2 setup and the first test. Once it fails for the expected reason, show me the result and wait before writing the fix.
+
+**Claude** (between tool calls):
+
+Approved. I'll set the token to expire after **10 minutes** (one constant) and tie it to the collector's user ID. An expired, tampered or other-user token sends you back to search with a message and writes nothing. I'll build the scaffolding first.
+
+**Claude** (between tool calls):
+
+Now the `catalog` app: model, provider interface, demo catalog and TCG API client.
+
+**Claude** (between tool calls):
+
+Now the self-made mock card images (simple SVGs: a coloured frame, a geometric emblem, the fictional name and number, and a "DEMO" mark).
+
+**Claude** (between tool calls):
+
+Now the `collection` side: grades, the entry model, the signed selection token, the form and the views.
+
+**Claude** (between tool calls):
+
+Now the views, URLs and templates. The confirm POST is wired up but its save step is an empty stub for now, so behavior 1's test can reach an assertion.
+
+**Claude** (between tool calls):
+
+Small tweak: the confirm page should show the Ungraded projection as soon as it opens, so I'll bind the form with Ungraded by default. Then the templates.
+
+**Claude** (between tool calls):
+
+Settings, `.env.example` and some CSS for the new pages:
+
+**Claude** (between tool calls):
+
+Before writing the test, one more guard: `.env.example` ships `TCGAPI_KEY=your-tcgapi-key-here`, so a copied placeholder should count as "no key" and show the setup message, not fail later with a confusing 401.
+
+**Claude** (between tool calls):
+
+Now the first TDD test (behavior 1):
+
+**Claude** (between tool calls):
+
+This is RED for the expected reason. Let me check that the scaffolding didn't break the Phase 1 tests.
+
+**Claude:**
+
+The Phase 2 scaffolding is in place and the first TDD test is RED. I've stopped there for your review.
+
+**What's built so far:**
+- **`catalog` app:** `CardVariant`, the catalog provider interface, the demo catalog (6 fictional cards including the OP99-001 Captain Redbeard pair, with self-made SVG mock images), and the TCG API client.
+- **Provider choice:** `CATALOG_PROVIDER` in settings and `.env.example`, set to `demo`. If `tcgapi` is selected with no key, or with the `.env.example` placeholder key, you get the setup message.
+- **Collection side:** `CollectionEntry`, the grade list in `collection/grades.py`, search and confirm pages, and a plain My Collection list.
+- **Your token detail:** the selection token is signed, tied to your user ID, and expires after 10 minutes (`SELECTION_MAX_AGE` in `collection/selection.py`). An expired, tampered or other-user token sends you back to search with a message and writes nothing. That's wired up now; its tests come with the ordinary tests after the TDD cycles.
+- **The confirm save step** (`add_confirmed_copy` in `collection/services.py`) is still an empty stub.
+- **Not added yet:** the uniqueness and Ungraded-grade constraints, and the grade validation rule. Those are behaviors 2 and 3, so their tests can fail first.
+
+**The test** is `ConfirmAddsCopiesTests` in `collection/tests.py`. As a signed-in collector, it searches the demo catalog for OP99-001, picks "Captain Redbeard" and posts Confirm three times:
+1. Ungraded: expects one entry, Ungraded ×1.
+2. Ungraded again: expects the same entry at ×2, with no duplicate.
+3. PSA 10: expects a separate PSA 10 ×1 entry, with Ungraded ×2 unchanged.
+
+It also checks that the printing was saved once, as a demo variant.
+
+**Why it fails:** it fails on an assertion, not an error. The confirm POST checks the token and the grade form, then calls the stub, which saves nothing. So the first check finds `[]` where it expects `[('Captain Redbeard', 'UNGRADED', '', 1)]`. The other 9 tests (Phase 1) still pass.
+
+**What passing will prove:** confirming through the real search-then-confirm flow saves the printing locally, and the entry depends on both the printing and the grade. The same printing and grade raises the quantity; a different grade creates its own entry.
+
+If this test describes the wrong thing, change it now. Should I write the fix?
+
+**3. User:**
+
+> Yep, that test matches what I want. Write the save logic to make it pass, then rerun it and the Phase 1 tests. Move on to the grade validation test and pause once it fails for the expected reason, before writing that fix.
+
+**Claude** (between tool calls):
+
+Writing the save logic now:
+
+**Claude** (between tool calls):
+
+Behavior 1 is GREEN, and all 10 tests pass. Now the grade validation test (behavior 2):
+
+**Claude** (between tool calls):
+
+The 3 cross-field cases fail properly: the form accepts them and saves an entry. But those 3 bad writes also make the count check fail for the other 5 rejected cases, which hides whether those 5 were refused. I'll compare the count before and after each rejected case, so each case reports only its own result:
+
+**Claude:**
+
+Behavior 1 is GREEN, and the grade validation test (behavior 2) is now RED for the expected reason. I've stopped before writing its fix.
+
+**Behavior 1: GREEN**
+- `add_confirmed_copy` in `collection/services.py` now runs in one atomic block:
+  1. It saves the printing as a `CardVariant`, matched on provider and provider ID.
+  2. It gets or creates the entry for owner, printing, grading company and grade.
+  3. It raises that entry's quantity by 1 in the database (an `F()` update).
+- `ConfirmAddsCopiesTests` passes, and so do the 9 Phase 1 tests.
+- **Does it implement the behavior or only satisfy the test?** I believe it implements it: the entry matches on printing and grade, not on anything the test happens to send. One gap remains: nothing in the database stops a duplicate entry yet. That's behavior 3.
+
+**Behavior 2: the test**
+`GradeValidationTests` in `collection/tests.py` posts Confirm for the demo card "Navigator Mira" with a table of grades:
+- **Accepted:** Ungraded with no grade, PSA 1, PSA 10, BGS 9.5, CGC 8 and Other 7.5. Each must save and return to My Collection.
+- **Rejected:** Ungraded with a grade of 9; PSA and BGS with no grade; 0.5, 10.5, 9.25 and "abc" as grades; and an unknown company "XYZ". Each must write nothing, stay on the page (status 200) and show an "Error:" message.
+
+**Why it fails:** three rejected cases fail on the "nothing is written" assertion. They save an entry when they should be refused:
+- Ungraded with grade 9
+- PSA with no grade
+- BGS with no grade
+
+The form checks each field on its own: the company is in the list, and the grade is blank or a listed value. Nothing yet checks the two fields together. The other five rejected cases already pass, because the grade choice list refuses them.
+
+**One change before your review:** my first run compared every rejected case against a single count taken once. The three bad saves then made the five later cases fail too, which hid whether those five were refused. Each case now compares the count just before and after its own request. What the test asserts hasn't changed.
+
+**What passing will prove:** a collector can't save an Ungraded copy with a grade, or a graded copy without one. Every grade that gets saved is from 1 to 10 in half steps. A refused grade shows an error and leaves the collection alone.
+
+Should I write the fix (a check across both fields in `GradeForm`)?
+
+**4. User:**
+
+> Yep, add the cross-field check in GradeForm. Ungraded must have a blank grade, and every grading company must have a valid grade selected. Rerun the grade validation test and the existing tests. Then move on to the database uniqueness test and pause once it fails for the expected reason, before adding the constraint.
+
+**Claude** (between tool calls):
+
+Behavior 2 is GREEN, and all 11 tests pass. Now the database uniqueness test (behavior 3). It writes straight to the model, bypassing the views:
+
+**Claude:**
+
+Behavior 2 is GREEN, and the database uniqueness test (behavior 3) is now RED for the expected reason. I've stopped before adding the constraint.
+
+**Behavior 2: GREEN**
+- `GradeForm.clean()` now checks the company and grade together:
+  - Ungraded with a grade is refused with "Ungraded cards don't have a grade. Choose “No grade”."
+  - A grading company with no grade is refused with "Choose a grade from 1 to 10 for a graded card."
+  - Grades outside 1–10 in half steps, and unknown companies, are still refused by the choice lists.
+- `GradeValidationTests` passes, and so do all 11 tests.
+- **Does it implement the behavior or only satisfy the test?** I believe it implements it. The rule is written for every company, not for the three cases in the test. It does guard only the form, though. Behavior 3's fix will add a database guard as well.
+
+**Behavior 3: the test**
+`EntryUniquenessTests` in `collection/tests.py` writes straight to the model, with no form or view involved:
+1. It creates an Ungraded entry for one owner and printing.
+2. It creates a PSA 10 entry of the same printing. This is allowed, so the rule can't be too broad.
+3. It tries a second Ungraded entry for the same owner and printing, and expects the database to raise `IntegrityError`.
+4. It checks that only one Ungraded entry exists.
+
+**Why it fails:** `AssertionError: IntegrityError not raised`. `CollectionEntry` has no uniqueness constraint yet, so the database accepts the duplicate.
+
+**What passing will prove:** the database itself, not just the app code, allows only one entry per owner, printing and grade. That includes Ungraded, because it's stored as `UNGRADED` with an empty grade rather than NULL, and NULLs would slip past the rule.
+
+**The planned fix:** add `UniqueConstraint(owner, variant, grading_company, grade)` to `CollectionEntry`.
+
+There are two more database rules I'd add next to it, each with its own ordinary test:
+- a check that Ungraded has a blank grade and every grading company has a non-blank one (the database version of behavior 2)
+- an explicit check that quantity is at least 0
+
+None of this is committed yet, so I'd regenerate `collection/migrations/0001_initial.py` instead of stacking a second migration.
+
+Does the test describe what you want? Should I add the constraint, with those two extra rules and the regenerated migration?
+
+**5. User:**
+
+> Yep, add the uniqueness constraint and the two checks for grade consistency and nonnegative quantity, with the ordinary tests you described. Regenerate 0001_initial.py only if the existing migration hasn’t been applied anywhere we need to keep. If it has, add a follow-up migration. Rerun the tests, finish the remaining Phase 2 checks, and send me the browser steps. Wait for my approval before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+First I'll check whether the new migrations have been applied to your local database:
+
+**Claude** (between tool calls):
+
+Neither migration has been applied anywhere and neither is committed, so I'll regenerate `0001_initial.py`. Adding the constraints:
+
+**Claude** (between tool calls):
+
+Behavior 3 is GREEN, and all 12 tests pass. Now the ordinary Phase 2 tests: the two new database checks, Cancel and Back, the token rules, owner scoping, saving with no price, search, the setup message, and the TCG API client against a mocked response.
+
+**Claude** (between tool calls):
+
+Seven failures. All come from the new tests, not the app:
+
+1. **Escaped apostrophes:** Django escapes `'` as `&#x27;` in the page, so searching the HTML for "isn't" fails. I'll read the message texts from the response context instead.
+2. **Expired-token test:** `assertRedirects` fetches the search page itself, which uses up the message before my check can see it. I'll stop it fetching the redirect.
+3. **Owner-scoping test:** Alice's "Added Captain Redbeard…" messages were never shown, because the test didn't follow her redirects. The test client kept them in its cookies after switching to Bob, so they appeared on Bob's page. I'll follow Alice's redirects, as a browser would, and check Bob's entries directly.
+
+**Claude** (between tool calls):
+
+All 40 tests pass. Now the five required checks:
+
+**Claude** (between tool calls):
+
+All five checks pass. Ruff reformatted two files and fixed one import order before the final run. Next I'll apply the migrations to your local database so the pages work in the browser, then update the README and draft the verification notes.
+
+**Claude:**
+
+All three TDD behaviors are now GREEN, the rest of Phase 2 is built and tested, and all five required checks pass. I haven't marked the phase complete, committed or pushed.
+
+**Behavior 3 and the database rules**
+- `CollectionEntry` now has three database rules:
+  - one entry per owner, printing, company and grade
+  - Ungraded has a blank grade, and every grading company has one
+  - quantity is at least 0
+- `EntryUniquenessTests` passes. There are new ordinary tests for the grade check and the quantity check.
+- **Migration:** `collection/migrations/0001_initial.py` hadn't been applied anywhere or committed, so I regenerated it, as you specified. I've since applied it, along with the catalog migration, to your local `db.sqlite3` so you can test in the browser.
+
+**Other tests (40 in total, all pass)**
+- **Cancel and Back:** opening the confirm page, changing the grade, Cancel and Back write nothing.
+- **Confirm page:** it shows what you already own and what the quantity will become. An invalid grade hides the Confirm button.
+- **Selection token:**
+  - an expired token sends you back to search with a message and writes nothing
+  - a token just inside its 10 minutes still works
+  - a tampered, missing or other user's token is refused and writes nothing
+- **Owner scoping:** each user sees and adds to only their own entries.
+- **Search:**
+  - a card with no price saves
+  - search works by number and by name
+  - results show the name suffix, set, rarity, finish, mock image and demo label
+- **Setup message:** a blank or placeholder `TCGAPI_KEY` shows it, with no request made and no demo fallback.
+- **TCG API client:** it maps a mocked response with the name suffixes. A null `market_price` stays null and `low_price` is never used. A 429 and network errors become provider errors. No real HTTP request is made.
+
+Seven of the new tests failed on their first run. All seven were problems in the tests themselves, such as escaped apostrophes and messages left over between test users, not app bugs. The details are in the verification notes.
+
+**The five checks**
+
+| Check | Result |
+|---|---|
+| `manage.py check` | No issues |
+| `makemigrations --check --dry-run` | No changes detected |
+| `manage.py test` | 40 tests, all pass |
+| `ruff check .` | All checks passed |
+| `ruff format --check .` | 53 files already formatted |
+
+**Also changed:**
+- **README:** a section on `CATALOG_PROVIDER` and demo mode. The status line still says Phase 1 until you approve.
+- **`docs/verification/phase-02.md`:** drafted with the TDD record and the automated results. The browser results are marked pending.
+
+**What to try in the browser**
+
+Run `uv run python manage.py runserver`, sign in, and use **Add a card** in the header:
+
+1. Search `OP99-001`. You should see "Captain Redbeard" and "Captain Redbeard (Parallel)", each with its set, rarity SR, finish Foil, mock image and demo label.
+2. Select the regular printing, then click **Cancel**. Select it again and click **Back to results**. My Collection shouldn't change.
+3. **Confirm** the regular printing as Ungraded. Then add it again. The page should say "You already own 1 at Ungraded. Confirming makes it 2", and the entry should end at quantity 2.
+4. Choose PSA, grade 10, click **Update grade**, then **Confirm**. It should appear as a separate entry.
+5. Try PSA with no grade, and Ungraded with a grade. Each should show an error and no Confirm button.
+6. Add the parallel. It should appear as its own entry.
+7. Search by name: `redbeard` and `Kaito`. The second shows "Swordsman Kaito (Reprint)" with its own set.
+8. Sign up or sign in as a second user. Their collection should be empty.
+9. **Optional:** leave a confirm page open for more than 10 minutes, then click Confirm. You should land back on search with "That selection has expired…", and nothing should be added.
+10. Set `CATALOG_PROVIDER=tcgapi` and a blank `TCGAPI_KEY` in `.env`, then restart the server. Add a card should show "Catalog setup needed" with no demo results. Put `.env` back afterwards.
+
+**One unverified assumption:** the TCG API client reads result rows from the response's `data` key. The earlier live check recorded the row fields but not the name of the list key, so this stays unconfirmed until an optional live search. I've noted it in the verification draft.
+
+Let me know how the browser checks go. Once you approve, I'll mark Phase 2 complete in the plan and README, add your results to the verification notes, update PROMPTS.md, and then commit and push.
+
+**6. User:**
+
+> Phase 2 passed my browser checks. Record the results in docs/verification/phase-02.md, mark Phase 2 complete in the plan and README, and update PROMPTS.md and HANDOFF.md so Phase 3 (Scan Card) is next. Keep the live TCG API response format marked as unverified. Then commit and push Phase 2, and stop there.
+
+**Claude** (between tool calls):
+
+I'll look at the current PROMPTS.md entry format and its uncommitted changes first.
+
+**Claude** (between tool calls):
+
+Now the verification notes, recording your overall result the same way Phase 1's notes did:
+
+**Claude** (between tool calls):
+
+The script failed partway: Windows mis-encoded the en dash (–) passed through stdin, so the plan text didn't match. The verification notes were already written by then, so I'll check that they're still valid UTF-8 before redoing the rest from a script file in UTF-8 mode.
+
+**Claude** (between tool calls):
+
+The verification notes are intact and every file is valid UTF-8. I'll do the plan and README edits with the Edit tool instead.
+
+**Claude** (between tool calls):
+
+Now HANDOFF.md for Phase 3:
+
+**Claude** (between tool calls):
+
+Now the PROMPTS.md entry. I'll write it to a scratchpad file first, then insert it above the Phase 1 entry with a UTF-8-safe script.
+
+**Gap:** Claude wrote this entry before committing, so the rest of its reply to message 6 (the commit, the push and the final report) isn't included. Append it before running `/clear`.
+
+### Summary
+- **Outcome:**
+  - **Phase 2 built and verified.**
+    - **`catalog` app:** `CardVariant`, a catalog provider interface, a demo catalog of six fictional cards with self-made SVG mock images (including the OP99-001 Captain Redbeard regular and parallel pair), and a standard-library TCG API client.
+    - **`collection` app:**
+      - `CollectionEntry` with three database rules (unique per owner, printing and grade; grade consistent with company; quantity of at least 0)
+      - the grade list in one module
+      - manual search by name or number
+      - a confirm step with a grade picker and a quantity preview, plus Cancel and Back
+      - a plain My Collection list
+    - **Checks:** all five passed with 40 tests. The user verified the phase in the browser and reported "Phase 2 passed my browser checks."
+  - **TDD:** three behaviors, each paused at RED for the user's review before the fix:
+    - confirm raises quantity or splits by grade
+    - the cross-field grade validation
+    - the database refusing a duplicate Ungraded entry
+  - **Docs:**
+    - `docs/verification/phase-02.md` records the TDD cycles, the checks and the user's verification.
+    - The plan and README mark Phase 2 complete.
+    - `HANDOFF.md` points at Phase 3.
+    - The live TCG API response format stays marked as unverified.
+- **Deviations:**
+  - **Selection token (the user's request):** the user added a requirement to the proposed signed token. It must be tied to the signed-in collector and expire quickly, and an expired token returns to search with a message and writes nothing. Claude set the expiry to 10 minutes.
+  - **Migration rule:** the user approved the two extra database checks Claude proposed (grade consistency and a quantity of at least 0). The user set the rule for the migration: regenerate `0001_initial.py` only if it hadn't been applied anywhere worth keeping. It hadn't, so it was regenerated.
+  - **The pause rule held:** the user's rule from Phase 1, to pause after each failing TDD test, was followed for all three behaviors.
+- **Sideways:**
+  - **Test 2's first RED was muddied:** it compared every rejected case with a single count, so three real failures cascaded into five false ones. Claude made each case compare its own before and after counts, and told the user before their review.
+  - **Seven ordinary tests failed at first** on test-side problems:
+    - HTML-escaped apostrophes
+    - `assertRedirects` using up the flash message by fetching the redirect
+    - flash messages carried over between test users through the test client's cookies
+
+    None was an app bug.
+  - **Encoding:** piping a Python edit script that contained an en dash through a heredoc on Windows garbled the dash. The plan edit failed its match, after the verification notes had already been written. Claude checked that all touched files were still valid UTF-8 and redid the edits with the Edit tool. The tip is recorded in `HANDOFF.md`.
+  - **Unverified assumption:** the TCG API client reads rows from the response's `data` key, which no live check has recorded. It stays marked as unverified in the plan, the verification notes, the README and `HANDOFF.md`.
+
 ## 2026-12-06 — /implement Phase 1: Django skeleton, accounts and the empty My Collection page
 
 ### Transcript
@@ -257,7 +630,52 @@ Next I'll add a README link to the verification notes and rewrite `HANDOFF.md` f
 
 Now the session log entry. It goes at the top of `PROMPTS.md`, newest first, in the same format as the previous entries.
 
-**Gap:** Claude wrote this entry before committing, so the rest of its reply to message 3 (the commit, the push and the final report) isn't included. Append it before running `/clear`.
+**Claude** (between tool calls):
+
+I'll also save your TDD pause preference to memory so it carries into future sessions.
+
+**Claude** (between tool calls):
+
+Next I'll re-run the five checks, then stage only the Phase 1 files and scan the staged changes for secrets before committing.
+
+**Claude** (between tool calls):
+
+The checks still pass, and the only secret-scan hits are the `.env.example` placeholders. The line-ending warnings are routine on Windows. I'll commit and push.
+
+**Claude** (between tool calls):
+
+PowerShell passed the here-string as an argument rather than through stdin, so nothing was committed. The files are still staged. I'll write the message to a scratchpad file and commit with `-F`.
+
+**Claude:**
+
+Phase 1 is committed as `688eaa5` and pushed to `origin/main`. I re-ran the five checks just before committing and they all passed (9 tests).
+
+**What I updated:**
+- **`docs/verification/phase-01.md`:** you reported only the overall result ("looks good"), so the notes record that alongside the six-step checklist I gave you. They don't claim you checked each step separately. They also record the five checks, how the three TDD tests failed and what fixed them, the contrast figures, my smoke test and the port clash.
+- **The plan:** Phase 1 is marked complete and all its checkboxes are ticked. It also records:
+  - new collectors are signed in automatically after sign-up
+  - verification notes go in `docs/verification/phase-NN.md`
+  - your TDD pause rule for Phase 2 onward
+- **Session notes:**
+  - `PROMPTS.md` has a new top entry for this session, with your messages and my replies word for word and a summary.
+  - `HANDOFF.md` now points the next session at Phase 2, including the pause rule.
+  - The README links to the verification notes.
+
+**From Phase 2 on,** I'll stop after every failing TDD test and wait for your review before writing the fix. I've saved this to memory so it carries over between sessions.
+
+**Two things to know:**
+- **The session log is missing this reply.** I wrote the `PROMPTS.md` entry before committing, so this final reply isn't in the log, and the entry flags the gap. Before you run `/clear`, ask me to append it. It will go in with the Phase 2 commit, since Phase 1 is already pushed.
+- **The GitHub repo has been renamed.** GitHub said it moved to `https://github.com/n-ellis1/One-Piece-Card-Tracker.git` (the name is now capitalised). The push worked through GitHub's redirect. To point your local copy at the new address, run:
+  ```
+  git remote set-url origin https://github.com/n-ellis1/One-Piece-Card-Tracker.git
+  ```
+  I haven't changed it.
+
+**4. User:**
+
+> Append your final Phase 1 reply to the current entry in PROMPTS.md and leave that edit unstaged for the Phase 2 commit.
+
+**Note:** this addendum was written after commit `688eaa5`, so it isn't part of the Phase 1 commit. It was left unstaged and goes in with the Phase 2 commit. Claude's short reply to message 4, confirming this edit, was written after it and isn't included.
 
 ### Summary
 - **Outcome:**
@@ -272,6 +690,8 @@ Now the session log entry. It goes at the top of `PROMPTS.md`, newest first, in 
   - **Estimated contrast figures:** Claude first wrote estimated contrast ratios into the stylesheet comment, then computed them, found them slightly off (all still passing AA), and replaced them.
   - **Port clash in the smoke test:** the first probe hit port 8765, where another Claude session's dev server was running, and returned 404s. Claude re-ran on a fresh port, confirmed the app was correct, and left the other server alone.
   - **uv used Python 3.14,** not 3.13 as requested, because 3.14 was already installed and satisfies `requires-python >= 3.13`.
+  - **First commit attempt failed:** PowerShell passed the commit message here-string as an argument instead of through stdin, so `git commit -F -` saw a pathspec and committed nothing. Claude wrote the message to a scratchpad file and committed with `-F <file>`. The push then succeeded as `688eaa5`.
+  - **Repository renamed on GitHub:** the push reported that the repo moved to `n-ellis1/One-Piece-Card-Tracker`. The push worked through the redirect, and the local remote URL was left unchanged for the user to update.
 
 ## 2026-12-03 — /to-prd and /prd-to-plan: PRD written and revised, 12-phase plan approved
 

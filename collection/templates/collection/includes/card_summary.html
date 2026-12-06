@@ -1,0 +1,19 @@
+{# One printing's catalog details. Never built from the finish alone (LC-01, LC-04a). #}
+<div class="card-summary">
+  <div class="card-art">
+    {% if card.display_image %}
+      <img src="{{ card.display_image }}" alt="Mock image of {{ card.name }}" width="125" height="175">
+    {% else %}
+      <div class="card-placeholder" role="img" aria-label="Card image not shown">Image not shown</div>
+    {% endif %}
+  </div>
+  <dl class="card-facts">
+    <dt class="visually-hidden">Name</dt>
+    <dd class="card-name">{{ card.name }}</dd>
+    <dt>Number</dt><dd>{{ card.number }}</dd>
+    <dt>Set</dt><dd>{{ card.set_name|default:"Unknown set" }}</dd>
+    <dt>Rarity</dt><dd>{{ card.rarity|default:"Unknown" }}</dd>
+    <dt>Finish</dt><dd>{{ card.finish|default:"Unknown" }}</dd>
+  </dl>
+  {% if card.is_demo %}<p class="demo-label">Demo card: sample data, not a real printing.</p>{% endif %}
+</div>

@@ -5,9 +5,23 @@
 {% block content %}
   <h1>My Collection</h1>
   <p class="lede">Only you can see your collection.</p>
+  <p><a class="btn" href="{% url 'collection:search' %}">Add a card</a></p>
 
-  <section class="paper-panel empty-state">
-    <h2>Your collection is empty</h2>
-    <p>You haven't added any cards yet. Cards you add will appear here as Wanted Posters.</p>
-  </section>
+  {% if entries %}
+    {# A plain list for now. The Wanted Poster grid arrives in Phase 6. #}
+    <ul class="entry-list">
+      {% for entry in entries %}
+        <li class="paper-panel entry">
+          {% include "collection/includes/card_summary.html" with card=entry.variant %}
+          <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
+          <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <section class="paper-panel empty-state">
+      <h2>Your collection is empty</h2>
+      <p>You haven't added any cards yet. Cards you add will appear here as Wanted Posters.</p>
+    </section>
+  {% endif %}
 {% endblock %}
