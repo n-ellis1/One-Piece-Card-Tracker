@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}{{ listing.variant.name }} · Listing · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'trading:index' %}">Back to listings</a></p>
+  <h1>{{ listing.variant.name }}</h1>
+
+  {# Only the listed card, its grade and the owner's username. Nothing else about the owner's collection. #}
+  <section class="paper-panel listing">
+    {% include "collection/includes/card_summary.html" with card=listing.variant %}
+    <p class="listing-grade"><strong>Grade:</strong> {{ listing.grade_label }}</p>
+    <p class="listing-owner"><strong>Listed by:</strong> {{ listing.owner.username }}{% if is_owner %} (you){% endif %}</p>
+    <p class="listing-status"><strong>Status:</strong> <span class="stamp">{{ listing.status_label }}</span></p>
+    <p class="listing-terms">A one-for-one trade: one copy of this card for one copy of another.</p>
+
+    {% if is_owner and listing.status == "open" %}
+      <form method="post" action="{% url 'trading:close' listing.pk %}" class="close-form">
+        {% csrf_token %}
+        <p>Closing takes this listing down for good. If you still have a free copy, you can list the card again later as a new listing.</p>
+        <button type="submit" class="btn btn-secondary">Close this listing</button>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

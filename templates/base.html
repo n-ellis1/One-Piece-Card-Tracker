@@ -15,6 +15,7 @@
         <a href="{% url 'collection:index' %}">My Collection</a>
         <a href="{% url 'collection:search' %}">Add a card</a>
         <a href="{% url 'collection:scan' %}">Scan a card</a>
+        <a href="{% url 'trading:index' %}">Listings</a>
         <span class="signed-in">Signed in as <strong>{{ user.username }}</strong></span>
         <form method="post" action="{% url 'accounts:logout' %}" class="inline-form">
           {% csrf_token %}

@@ -19,6 +19,7 @@ from catalog.providers import (
 )
 from catalog.uploads import inspect_image
 from catalog.vision import UnrecognizedDemoImage, get_vision_provider
+from trading.services import active_listings_by_entry
 
 from .availability import free_copies
 from .browse import SORT_CHOICES, clean_sort, search_entries, sort_entries
@@ -56,11 +57,13 @@ def my_collection(request):
     query = request.GET.get("q", "").strip()[:100]
     sort = clean_sort(request.GET.get("sort", ""))
     shown = sort_entries(search_entries(entries, query), sort)
+    listings = active_listings_by_entry(request.user)
     for entry in shown:
         # Wear is seeded from the entry itself, never from its place in the grid.
         entry.wear = poster_wear(entry)
         entry.free = free_copies(entry)
         entry.reserved = entry.quantity - entry.free
+        entry.active_listing = listings.get(entry.pk)
     return render(
         request,
         "collection/index.html",
@@ -238,6 +241,8 @@ def card_detail(request, pk):
         CollectionEntry.objects.select_related("variant"), pk=pk, owner=request.user
     )
     refresh = refresh_if_due(entry)
+    entry.free = free_copies(entry)
+    entry.active_listing = active_listings_by_entry(request.user).get(entry.pk)
     return render(
         request,
         "collection/detail.html",
@@ -265,7 +270,7 @@ def remove(request, pk):
 
     count = form.cleaned_data["count"]
     try:
-        entry, remaining = remove_copies(request.user, pk, count)
+        entry, remaining, listings_closed = remove_copies(request.user, pk, count)
     except CollectionEntry.DoesNotExist:
         raise Http404("No such entry in your collection.") from None
     except NotEnoughFreeCopies as refusal:
@@ -276,7 +281,11 @@ def remove(request, pk):
     if remaining:
         messages.success(request, f"{removed} You now have {remaining}.")
     else:
-        messages.success(request, f"{removed} It's no longer in your collection.")
+        gone = f"{removed} It's no longer in your collection."
+        if listings_closed:
+            # Only when a listing actually closed.
+            gone += " Your listing for it has closed: card no longer available."
+        messages.success(request, gone)
     return redirect("collection:index")
 
 

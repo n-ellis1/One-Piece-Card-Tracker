@@ -35,6 +35,7 @@ seed, so a poster keeps its wear wherever it lands in the grid.
     {% if entry.variant.is_demo %}<p class="demo-label">Demo card: sample data, not a real printing.</p>{% endif %}
     <div class="poster-actions">
       <p class="poster-link"><a href="{% url 'collection:detail' entry.pk %}">View card details<span class="visually-hidden"> for {{ entry.variant.name }} ({{ entry.grade_label }})</span></a></p>
+      {% include "trading/includes/listing_control.html" %}
       <form method="post" action="{% url 'collection:remove' entry.pk %}" class="remove-form">
         {% csrf_token %}
         <label for="remove-count-{{ entry.pk }}">Copies to remove</label>

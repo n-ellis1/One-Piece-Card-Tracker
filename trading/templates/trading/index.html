@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Listings · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <h1>Listings</h1>
+  <p class="lede">Cards collectors have listed for a one-for-one trade. Each listing shows only the listed card, its grade and the owner's username.</p>
+
+  <form method="get" action="{% url 'trading:index' %}" class="collection-controls" role="search">
+    <div class="field">
+      <label for="listings-q">Search listings</label>
+      <input type="search" name="q" value="{{ query }}" id="listings-q" maxlength="100"
+             placeholder="Card name or number">
+    </div>
+    <button type="submit" class="btn">Search</button>
+    {% if query %}<a href="{% url 'trading:index' %}">Clear search</a>{% endif %}
+  </form>
+
+  <section aria-labelledby="open-heading">
+    <h2 id="open-heading">
+      {% if query %}{{ listings|length }} open listing{{ listings|length|pluralize }} for “{{ query }}”{% else %}Open listings{% endif %}
+    </h2>
+    {% if listings %}
+      <ul class="listing-list">
+        {% for listing in listings %}
+          {% include "trading/includes/listing_card.html" %}
+        {% endfor %}
+      </ul>
+    {% elif query %}
+      <p class="notice">No open listings match “{{ query }}”. Check the name or number, or <a href="{% url 'trading:index' %}">clear the search</a>.</p>
+    {% else %}
+      <p class="notice">No cards are listed for trade right now.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="mine-heading" class="my-listings">
+    <h2 id="mine-heading">Your listings</h2>
+    {% if my_listings %}
+      <ul class="my-listing-list">
+        {% for listing in my_listings %}
+          <li class="paper-panel my-listing">
+            <a href="{% url 'trading:detail' listing.pk %}">{{ listing.variant.name }}</a>
+            <span>{{ listing.variant.number }} · {{ listing.grade_label }}</span>
+            <span class="stamp">{{ listing.status_label }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>You haven't listed any cards. Use <strong>List for trade</strong> on a card in <a href="{% url 'collection:index' %}">My Collection</a>.</p>
+    {% endif %}
+  </section>
+{% endblock %}

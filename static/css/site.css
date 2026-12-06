@@ -334,3 +334,23 @@ a.btn { text-decoration: none; display: inline-block; }
 .poster .demo-label { margin: 6px auto 0; flex-basis: auto; font-size: .85rem; background: var(--white); }
 .poster-actions { margin-top: auto; padding-top: 10px; }
 .poster .remove-form { justify-content: center; }
+
+/* Phase 7: listings */
+.listing-list { list-style: none; padding: 0; display: grid; gap: 16px; }
+.listing-card { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+.listing-meta p, .listing p { margin: 4px 0; }
+.listing { max-width: 720px; }
+.listing-terms { color: var(--muted); }
+/* Stamp-style status, always written in words. Ink on white, so it passes contrast anywhere. */
+.stamp {
+  display: inline-block; padding: 0 8px; font-weight: bold; text-transform: uppercase;
+  letter-spacing: .05em; font-size: .85rem; color: var(--ink); background: var(--white);
+  border: 2px solid var(--ink); border-radius: 3px;
+}
+.close-form { margin-top: 16px; border-top: 2px solid var(--paper-edge); padding-top: 12px; }
+.my-listings { margin-top: 32px; }
+.my-listing-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.my-listing { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; }
+.list-form { margin: 8px 0 0; }
+.poster .list-form { display: flex; justify-content: center; }
+.poster .listing-link { margin-top: 6px; }

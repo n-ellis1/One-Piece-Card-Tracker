@@ -14,5 +14,6 @@
     {% if refresh.message %}
       <p class="notice price-notice" role="status">{{ refresh.message }}</p>
     {% endif %}
+    {% include "trading/includes/listing_control.html" %}
   </section>
 {% endblock %}

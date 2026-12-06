@@ -1,0 +1,14 @@
+{% comment %}
+An entry's listing control: a link to its active listing if it has one; otherwise a
+List for trade button if it has a free copy; otherwise nothing.
+Needs entry.active_listing and entry.free.
+{% endcomment %}
+{% if entry.active_listing %}
+  <p class="listing-link"><a href="{% url 'trading:detail' entry.active_listing.pk %}">Listed for trade ({{ entry.active_listing.status_label|lower }}): view listing<span class="visually-hidden"> for {{ entry.variant.name }} ({{ entry.grade_label }})</span></a></p>
+{% elif entry.free %}
+  <form method="post" action="{% url 'trading:create' %}" class="list-form">
+    {% csrf_token %}
+    <input type="hidden" name="entry" value="{{ entry.pk }}">
+    <button type="submit" class="btn btn-small">List for trade<span class="visually-hidden">: {{ entry.variant.name }} ({{ entry.grade_label }})</span></button>
+  </form>
+{% endif %}

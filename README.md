@@ -2,7 +2,7 @@
 
 A Django web app where each collector keeps a private collection of exact One Piece Card Game printings and can trade one copy for one copy with other collectors.
 
-**Status:** Phases 1 to 6 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
+**Status:** Phases 1 to 7 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
 
 Each card has a private detail page with its printing, grade, quantity and price estimate, showing the price's source and date. Graded copies show "No graded estimate available" and never borrow the Ungraded price. My Collection shows saved prices and works when a pricing provider is down.
 
@@ -11,7 +11,9 @@ My Collection is a grid of Wanted Posters, one per entry, each with its own worn
 - **Search my collection** filters by name or card number.
 - **Sort by** offers Newest added (the default), Oldest added, Price high to low, Price low to high, Name A–Z and Name Z–A. Unpriced cards go last in both price sorts, and changing the sort keeps the search.
 
-Trading (listings, offers and trades) comes in later phases.
+**Listings:** a collector can list any card they own with a free copy for a one-for-one trade, even their only copy, using **List for trade** on its poster or card detail page. Each collection entry can have one open listing at a time, and its poster then links to it. **Listings** in the header shows every collector's open listings, searchable by card name or number. Each shows only the listed card, its grade and the owner's username. Under "Your listings", a collector sees their own listings and their status. The owner can close a listing, and it stays closed; listing the card again creates a new listing. Removing the last copy of a listed card closes its listing as "card no longer available". Removing one of several copies leaves it open.
+
+Offers and trades come in later phases.
 
 ## Setup
 
@@ -80,7 +82,7 @@ uv run ruff format --check .
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -95,4 +97,6 @@ uv run ruff format --check .
 - Scanning covers English printings only. A non-English card is read, but its exact printing may not be in the catalog, and the app says so.
 - Live catalog images show a placeholder until image permissions are settled. Demo cards use self-made mock images.
 - In demo mode every price is demo data, so the real collection value always reads "No estimate available" and the labelled demo estimate shows instead. A real total needs live TCG API prices.
-- The reserved and available badges on each poster show "0 reserved" until trading arrives (Phase 9).
+- The reserved and available badges on each poster show "0 reserved" until trading arrives (Phase 9). Until then every copy is free, so List for trade is never hidden for lack of a free copy.
+- Listings can't take offers yet. Offers arrive in Phase 8.
+- Signed-in collectors only: visitors who aren't signed in can't browse listings.

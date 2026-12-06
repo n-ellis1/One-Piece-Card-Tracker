@@ -9,7 +9,8 @@
   - **Phase 4: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-04.md](../docs/verification/phase-04.md).
   - **Phase 5: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-05.md](../docs/verification/phase-05.md).
   - **Phase 6: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-06.md](../docs/verification/phase-06.md).
-  - **Next: Phase 7.**
+  - **Phase 7: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-07.md](../docs/verification/phase-07.md).
+  - **Next: Phase 8.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -63,6 +64,7 @@ Durable decisions that apply across all phases:
   - `/collection/add/search/`, `/collection/add/scan/`, `/collection/add/scan/results/` (added in Phase 3), `/collection/add/confirm/`
   - `/collection/<pk>/remove/` (added in Phase 4, POST only)
   - `/listings/`, `/listings/<pk>/`
+  - `/listings/new/` and `/listings/<pk>/close/` (added in Phase 7, POST only)
   - `/trades/<pk>/`
   - Every state change is a POST with CSRF protection.
 - **Auth and authorization:**
@@ -349,22 +351,31 @@ My Collection becomes the approved Wanted Poster grid. Each tile shows the name 
 
 The `trading` app's `Listing` model. An owner can list any entry with a free copy, including their only copy. Each entry can have at most one open listing. `/listings/` lets any signed-in collector browse and search open listings by name or number, showing the printing, the grade and the owner's username. `/listings/<pk>/` shows only the listed card. The owner can close an open listing, and a closed listing stays closed. When the owner removes the last copy of a listed entry, its open listing closes as "card no longer available". Removing a copy while others remain leaves the listing open.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-07.md](../docs/verification/phase-07.md).
+
+- **One listing per entry covers "in trade" too** (user approved): a database constraint allows one open or in-trade listing per entry, so a listing can reopen after a cancelled trade (Phase 10) without a duplicate.
+- **Services in `trading/services.py`:** `create_listing()` looks the entry up by pk and owner and runs the free-copy check and the insert in one transaction. `close_listing()` is a conditional update from open. `close_listings_for_lost_entry()` is called by `remove_copies()` in its transaction, before the entry is deleted at 0.
+- **A closed listing stays closed** (user). Listing the card again creates a new listing.
+- **New URLs:** `/listings/new/` and `/listings/<pk>/close/`, POST only. A listing that isn't open is a 404 for everyone but its owner.
+- **The List for trade control** on the tile and card detail links to the entry's active listing if there is one, shows the button if there's a free copy, and otherwise shows nothing (user).
+- **"Your listings"** on `/listings/` shows the collector's own listings with their status in words.
+
 ### Automated checks
 
-- [ ] A listing needs a free copy, and an entry can't have a second open listing.
-- [ ] Only the owner can create or close a listing.
-- [ ] Closing a listing goes from open to closed, through a conditional update.
-- [ ] A closed listing never reopens by itself.
-- [ ] Removing the last copy of a listed entry closes its open listing as "card no longer available". Removing one of several copies leaves the listing open.
-- [ ] Browse and detail require sign-in, and show only the listed card and the owner's username.
-- [ ] Listing search works by name and by number.
+- [x] A listing needs a free copy, and an entry can't have a second open listing.
+- [x] Only the owner can create or close a listing.
+- [x] Closing a listing goes from open to closed, through a conditional update.
+- [x] A closed listing never reopens by itself.
+- [x] Removing the last copy of a listed entry closes its open listing as "card no longer available". Removing one of several copies leaves the listing open.
+- [x] Browse and detail require sign-in, and show only the listed card and the owner's username.
+- [x] Listing search works by name and by number.
 
 ### Browser verification
 
-- [ ] As user A, list your only copy of a card. Try to list the same entry again and check that it's refused.
-- [ ] As user B, browse and search listings. Check that only the card, its grade and A's username are shown.
-- [ ] As A, close the listing. Check that it no longer appears in the listings, and that nothing can reopen it.
-- [ ] As A, list an entry with 2 copies and remove one. Check that the listing stays open. Remove the last copy, and check that the listing closes as "card no longer available" and disappears from the listings.
+- [x] As user A, list your only copy of a card. Try to list the same entry again and check that it's refused.
+- [x] As user B, browse and search listings. Check that only the card, its grade and A's username are shown.
+- [x] As A, close the listing. Check that it no longer appears in the listings, and that nothing can reopen it.
+- [x] As A, list an entry with 2 copies and remove one. Check that the listing stays open. Remove the last copy, and check that the listing closes as "card no longer available" and disappears from the listings.
 
 ---
 

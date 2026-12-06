@@ -28,6 +28,450 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 7: listings
+
+### Transcript
+
+- **User messages:** copied word for word. Message 1 was pasted in. Messages 2 to 6 appear as typed.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
+- **One change to the replies:** the three test code blocks were labelled `python` in the replies. The label is dropped here, because `ruff format --check .` formats Python blocks in Markdown and would otherwise rewrite the quoted text.
+- **Not included:** Claude's progress lines after this entry was written (the final checks, staging, the secret scan, the commit and the push) and Claude's final report, because the entry was committed before them.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 7 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 7
+>
+> Read HANDOFF.md and pick up with listings. Let me list any card I own
+> with a free copy, even if it’s my only copy. Allow one open listing per
+> collection entry. Signed-in users should be able to browse and search
+> listings by card name or number and see the exact printing, grade,
+> and owner’s username.
+>
+> Only the owner should be able to open or close their listing. If they
+> remove their last copy, close the listing and show that the card is
+> no longer available. Removing one of several copies should leave the
+> listing open. Stick to Phase 7 and leave offers for Phase 8.
+>
+> Pause after each expected TDD failure so I can review it before you
+> write the fix. Run the five checks and tell me what to try in the
+> browser. Wait for my approval before marking the phase complete,
+> committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll start by reading the handoff, the session log instructions, and the existing code.
+
+**Claude** (between tool calls):
+
+Now the templates and test conventions.
+
+**Claude:**
+
+I've read the handoff, the PRD, Phase 7 in the plan, and the collection code that Phase 7 builds on (`free_copies`, `remove_copies`, the poster tile and the test conventions).
+
+## Phase 7 design
+
+- **New `trading` app with a `Listing` model:**
+  - **What it stores:** the owner, the `CardVariant` and the grade (company and value, with Ungraded stored as `UNGRADED` and an empty grade). It also has a nullable link to the `CollectionEntry` that's cleared if the entry is deleted, so a listing's history survives.
+  - **Statuses:** open, in trade, closed and completed.
+  - **Why a listing closed:** "owner closed", or "card no longer available".
+  - **One open listing per entry:** a database constraint enforces it, alongside the check in the code. The constraint also counts "in trade". Without that, a second listing could be created during a trade (Phase 9), and the first couldn't reopen if that trade were cancelled (Phase 10).
+- **Services:** `create_listing()` and `close_listing()` in `trading/services.py`.
+  - **Creating:** the free-copy check and the insert happen in one atomic block.
+  - **Closing:** the listing changes from open to closed only if it's still open. If it isn't, the request stops with a message.
+  - **Removing the last copy:** `remove_copies()` closes the entry's open listing as "card no longer available" inside its own transaction, before it deletes the entry.
+- **URLs:** besides the planned `/listings/` and `/listings/<pk>/`, I need two POST-only URLs: `/listings/new/` and `/listings/<pk>/close/`.
+- **Who sees what:**
+  - **Browsing:** any signed-in collector can browse and search open listings by name or number. Each listing shows only the card's details, its grade and the owner's username. Quantities are never shown.
+  - **A closed listing:** another collector gets a 404. The owner still sees it, with its status in words.
+  - **Your listings:** the owner gets a "Your listings" section on `/listings/` with every listing they've made and its status.
+- **Where you list a card:** each poster tile gets a "List for trade" button when the entry has a free copy and no open listing. Otherwise the tile links to the existing listing.
+- **Offers:** none of this phase touches offers. They wait for Phase 8.
+
+## Behaviours I'd build with TDD
+
+1. **A listing needs a free copy, and an entry can't have a second open listing.** This is the core rule the user stories set. The test can check both outcomes directly: listing your only copy works, and a second listing of the same entry is refused and writes nothing.
+2. **Only the owner can close a listing. Closing changes it from open to closed, and a closed listing never reopens.** This is the first status change in the app that only applies if the listing is still open. The test covers the owner closing it, another collector's attempt, and a repeated close.
+3. **Removing the last copy closes the open listing as "card no longer available", but removing one of several copies leaves it open.** This links the collection and trading apps inside one transaction, so the test needs both outcomes to show the rule isn't too broad.
+
+Everything else in Phase 7 gets normal tests: search, sign-in requirements, what other collectors can see, CSRF and templates.
+
+**Do you approve these three behaviours, and the design above, especially letting the one-open-listing rule also cover "in trade"?** As you asked, I'll stop after each failing test before writing its fix.
+
+**2. User:**
+
+> Yep, go ahead with the design and all three tests. For the first test, include a zero-free-copy case so it checks that rule as well as duplicate listings. On the poster tile, link to an existing active listing if there is one. If there’s no active listing and no free copy, hide the List for trade button.
+>
+> A closed listing should stay closed. If I still have a free copy later, I can create a new listing. Start with the first test, show me the expected failure, and wait before writing the fix.
+
+**Claude** (between tool calls):
+
+Starting with the scaffolding so the first test can fail on an assertion: the `trading` app, the `Listing` model and its migration, and a stub `/listings/new/` view.
+
+**Claude** (between tool calls):
+
+Now the app files.
+
+**Claude** (between tool calls):
+
+Now a stub detail view, so the success redirect target exists, and then the first test.
+
+**Claude:**
+
+The first test is RED. It fails on an assertion, as planned.
+
+**Scaffolding built so far (no listing logic yet):**
+- **The `trading` app:** registered in the settings and served at `/listings/`.
+- **The `Listing` model and its migration `0001_initial`:**
+  - Statuses: open, in trade, closed and completed.
+  - Why a closed listing closed: "owner closed" or "card no longer available".
+  - A nullable link to the collection entry that's cleared if the entry is deleted.
+  - Two database rules: at most one open or in-trade listing per entry, and a grade that matches its company.
+- **Stubs:** `/listings/new/` redirects without doing anything, `/listings/<pk>/` returns an empty page, and `trading/services.py` has a placeholder `create_listing()`.
+
+**The test** (`trading/tests.py`, `CreateListingTests`):
+
+```
+only_copy = self.make_entry(quantity=1)
+
+# Listing your only copy works, and the listing keeps its own printing and grade.
+response = self.list_entry(only_copy)
+self.assertIn("Listed Captain Redbeard (Ungraded) for trade.", message_texts(response))
+listing = Listing.objects.get()
+self.assertEqual((listing.owner, listing.variant, listing.grading_company, listing.grade),
+                 (self.owner, self.variant, UNGRADED, ""))
+self.assertEqual((listing.entry, listing.status), (only_copy, Listing.OPEN))
+
+# A second listing of the same entry is refused and writes nothing.
+response = self.list_entry(only_copy)
+self.assertIn("Captain Redbeard (Ungraded) already has an open listing. Nothing was listed.", ...)
+self.assertEqual(Listing.objects.count(), 1)
+
+# An entry with zero free copies can't be listed, and nothing is written.
+reserved = self.make_entry(quantity=1, company="PSA", grade="10")
+with mock.patch("trading.services.free_copies", return_value=0):
+    response = self.list_entry(reserved)
+self.assertIn("Captain Redbeard (PSA 10) has no free copy to list. Nothing was listed.", ...)
+self.assertFalse(Listing.objects.filter(entry=reserved).exists())
+self.assertEqual(Listing.objects.count(), 1)
+```
+
+`list_entry()` posts `{"entry": pk}` to `/listings/new/` and follows the redirect.
+
+**Why it fails:** the stub view creates nothing and sets no message.
+
+```
+AssertionError: 'Listed Captain Redbeard (Ungraded) for trade.' not found in []
+```
+
+**How the zero-free-copy case works:** there are no trades until Phase 9, so every copy is free right now. A copy can only be reserved once trades exist. To test the rule now, the test patches `free_copies` to return 0 in `trading.services`, where the new create service will call it. The alternative was saving an entry with quantity 0, but the app deletes entries that reach 0, so that state can't happen in practice.
+
+**What passing will prove:**
+- You can list your only copy, and the listing records its own owner, printing and grade.
+- A second listing of the same entry is refused with a clear message and writes nothing.
+- An entry with no free copy is refused with its own message and writes nothing.
+
+**Do you approve this test as written, including the three messages and the patch for zero free copies?** I'll write the fix after you approve it.
+
+**3. User:**
+
+> Yep, write the fix. Make sure the create service looks up the entry by both ID and the signed-in owner before it can create a listing. Keep the free-copy check and the insert in the same transaction. Rerun the test and the full suite, then pause at the expected RED for closing a listing.
+
+**Claude** (between tool calls):
+
+Writing the create service, the create view, and a basic listing detail page. The success redirect needs a rendered page for the messages to appear on.
+
+**Claude** (between tool calls):
+
+The first test is GREEN, and the full suite passes (122 tests). Now the scaffolding for closing: a POST-only `/listings/<pk>/close/` stub that does nothing yet.
+
+**Claude:**
+
+Test 1 is GREEN, and the full suite passes (122 tests). Test 2, for closing a listing, is RED on an assertion.
+
+**The fix for test 1:**
+- **`create_listing()`** (`trading/services.py`) runs in one `transaction.atomic()` block, which is an `IMMEDIATE` transaction on SQLite:
+  1. It looks up the entry with `get(pk=entry_pk, owner=owner)`, so an entry is found only if the signed-in collector owns it.
+  2. It refuses with "has no free copy to list" if `free_copies(entry) < 1`.
+  3. It refuses with "already has an open listing" if the entry already has an open or in-trade listing.
+  4. It inserts the listing, copying the entry's printing and grade.
+  5. If the database's one-open-listing rule is broken anyway, which can only happen when two requests overlap, that error becomes the same "already has an open listing" refusal.
+- **The `create` view:**
+  - Someone else's entry, a missing entry or a malformed ID is a 404.
+  - A refusal sends you back to My Collection with its message.
+  - Success sends you to the new listing's page.
+- **The listing detail page** (`/listings/<pk>/`) shows only the card, its grade, the owner's username and the status in words. Only the owner can open a listing that isn't open; anyone else gets a 404.
+
+**Test 2** (`CloseListingTests`):
+
+```
+entry = self.make_entry(quantity=1)
+self.list_entry(entry)
+listing = Listing.objects.get()
+
+# Another collector can't close it: a 404, and the listing stays open.
+self.client.force_login(other)
+response = self.client.post(reverse("trading:close", args=[listing.pk]))
+self.assertEqual(response.status_code, 404)
+self.assertEqual(listing.status, Listing.OPEN)          # after refresh
+
+# The owner closes it: open to closed, recorded as closed by the owner.
+response = self.close(listing)
+self.assertIn("Closed your listing for Captain Redbeard (Ungraded).", message_texts(response))
+self.assertEqual((listing.status, listing.closed_reason), (Listing.CLOSED, Listing.OWNER_CLOSED))
+self.assertIsNotNone(listing.closed_at)
+
+# Closing it again is refused and changes nothing.
+response = self.close(listing)
+self.assertIn("That listing is already closed. Nothing changed.", message_texts(response))
+# status, reason and closed_at are unchanged
+
+# With a free copy, the owner can list the card again. That makes a new
+# listing; the closed one stays closed.
+self.list_entry(entry)
+self.assertEqual(listing.status, Listing.CLOSED)
+new_listing = Listing.objects.exclude(pk=listing.pk).get()
+self.assertEqual((new_listing.entry, new_listing.status), (entry, Listing.OPEN))
+```
+
+**Why it fails:** the `close` view is a stub that redirects everyone, including another collector, and changes nothing.
+
+```
+AssertionError: 302 != 404
+```
+
+**What passing will prove:**
+- Only the owner can close a listing. Another collector gets a 404, so the response doesn't reveal that the listing exists, and the listing doesn't change.
+- Closing changes the listing from open to closed only if it's still open. It records that the owner closed it, and when.
+- Closing it again is refused with a message, and nothing about the closed listing changes, including its close time.
+- A closed listing never reopens. Listing the same card again creates a new listing, as you asked, and the old one stays closed.
+
+**Do you approve this test, including the two messages?** I'll write the fix after you approve it.
+
+**4. User:**
+
+> Yep, both messages look good. Add listing.refresh_from_db() after relisting so the test confirms the original listing stayed closed. Then write the owner-only close fix, rerun the full suite, and pause at the expected RED for removing the last copy of a listed card.
+
+**Claude** (between tool calls):
+
+`listing.refresh_from_db()` is already there, right after the relist (`trading/tests.py:123`). My summary of the test left it out, but the file has it, so the test does check that the original listing stayed closed. No change was needed. Now the close fix.
+
+**Claude** (between tool calls):
+
+Test 2 is GREEN, and the full suite passes (123 tests). Now test 3. It needs no new scaffolding, because the remove flow already exists.
+
+**Claude:**
+
+Test 2 is GREEN and the full suite passes (123 tests). Test 3, for removing the last copy of a listed card, is RED on an assertion.
+
+**The close fix:**
+- **`close_listing()`** (`trading/services.py`) runs in one transaction:
+  1. It looks up the listing by both ID and owner. Anyone who isn't the owner gets `DoesNotExist`, which the view turns into a 404.
+  2. It changes the listing to closed only if it's still open (`filter(pk, owner, status=OPEN).update(...)`), recording that the owner closed it, and when.
+  3. If no row changed, nothing is written. A listing that's already closed is refused with "That listing is already closed. Nothing changed." Any other status, such as in trade from Phase 9, gets its own message that names the status.
+- **The `close` view** shows the success or refusal message and returns to the listing page.
+
+**Test 3** (`trading/tests.py`, `LastCopyRemovalTests`):
+
+```
+entry = self.make_entry(quantity=2)
+self.list_entry(entry)
+listing = Listing.objects.get()
+
+# One of two copies removed: the listing stays open and still points at the entry.
+response = self.remove(entry)
+self.assertIn("Removed 1 copy of Captain Redbeard (Ungraded). You now have 1.", ...)
+self.assertEqual((listing.status, listing.entry), (Listing.OPEN, entry))        # after refresh
+
+# The last copy removed: the entry is deleted and the listing closes as
+# "card no longer available", keeping its own printing and grade.
+response = self.remove(entry)
+self.assertIn(
+    "Removed 1 copy of Captain Redbeard (Ungraded). It's no longer in your "
+    "collection. Your listing for it has closed: card no longer available.", ...)
+self.assertFalse(CollectionEntry.objects.filter(pk=entry.pk).exists())
+self.assertEqual((listing.status, listing.closed_reason), (Listing.CLOSED, Listing.UNAVAILABLE))
+self.assertIsNotNone(listing.closed_at)
+self.assertEqual((listing.entry, listing.variant, listing.grading_company, listing.grade),
+                 (None, self.variant, UNGRADED, ""))
+
+# The owner's listing page says why it closed.
+response = self.client.get(reverse("trading:detail", args=[listing.pk]))
+self.assertContains(response, "Closed: card no longer available")
+self.assertContains(response, "Captain Redbeard")
+```
+
+**Why it fails:** `remove_copies()` doesn't know about listings yet. Deleting the entry only clears the listing's link to it, so the listing stays open and the removal message doesn't mention it.
+
+```
+AssertionError: "Removed 1 copy of Captain Redbeard (Ungraded). It's no longer in your collection.
+Your listing for it has closed: card no longer available." not found in
+["Removed 1 copy of Captain Redbeard (Ungraded). It's no longer in your collection."]
+```
+
+**What passing will prove:**
+- Removing one of several copies leaves the listing open and still linked to its entry.
+- Removing the last copy closes the listing as "card no longer available" and records when.
+- The removal message tells you the listing closed.
+- The closed listing keeps its own printing and grade after its entry is deleted, so its history stays readable.
+- Your listing page shows "Closed: card no longer available".
+
+**Planned fix:** inside `remove_copies()`'s transaction, just before the entry is deleted at 0, close its open listing with a conditional update from open to closed. The function will tell the view whether a listing closed, so the view can add that sentence to the message.
+
+**Do you approve this test, including the extra sentence in the removal message?** I'll write the fix after you approve it.
+
+**5. User:**
+
+> Yep, write the fix. Removing one of several copies should leave the listing open. When the last copy is removed, close the open listing and delete the collection entry in the same transaction. Add the extra sentence only if a listing actually closed. Rerun the suite, finish the remaining Phase 7 tests and five checks, then give me the browser steps. Wait for my approval before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+Only the remove view calls `remove_copies()`, so I'll have it return a third value: how many listings closed.
+
+**Claude** (between tool calls):
+
+Test 3 is GREEN, and the full suite passes (124 tests). Next, the rest of Phase 7: the `/listings/` browse and search page with a "Your listings" section, the List for trade control on the tile and on card detail, the Close button and its CSS, and the remaining tests.
+
+**Claude** (between tool calls):
+
+Now the browse view and the page templates.
+
+**Claude** (between tool calls):
+
+Next, the List for trade control on the poster tile and on card detail.
+
+**Claude** (between tool calls):
+
+Now the CSS.
+
+**Claude** (between tool calls):
+
+The suite still passes (124 tests). Next, I'll remove a stray comment from the CSS and write the rest of the Phase 7 tests.
+
+**Claude** (between tool calls):
+
+Three failures, all mistakes in the tests rather than the app:
+
+- **Two failures:** in `setUp`, the owner's "Closed your listing for Sniper King" message was still waiting in the test client's cookies, so it showed on the next page the other collector opened. The privacy check found "Sniper King" in that message.
+- **One failure:** Django escapes apostrophes only in variables, not in a template's own text, so my `&#x27;` assertion was wrong.
+
+I'll give the other collector a fresh client and fix the assertion.
+
+**Claude** (between tool calls):
+
+All 21 trading tests pass. Now the five checks.
+
+**Claude** (between tool calls):
+
+All five checks pass. I'll run the full suite once more to confirm the final count, and look at the Phase 6 notes for their format.
+
+**Claude** (between tool calls):
+
+Now I'll draft the Phase 7 verification notes. The browser results stay marked as pending until you've checked them.
+
+**Claude:**
+
+Phase 7 is built. All three TDD tests are green, and all five checks pass (142 tests, 21 of them new for listings). I haven't marked the phase complete, updated the plan or PROMPTS.md, committed or pushed. That waits for your go-ahead.
+
+## Fixes and finished work since the last pause
+
+- **Removing copies:** when the last copy goes, `remove_copies()` closes the entry's open listing as "card no longer available" and then deletes the entry, in the same transaction. Removing one of several copies leaves the listing open. The extra sentence in the removal message appears only when a listing actually closed.
+- **Listings page:** a new Listings link in the header goes to the open listings from every collector, searchable by name or number. Each listing shows only the card, its grade and the owner's username. Below them, "Your listings" shows each of your own listings with its status in words.
+- **Listing page:** the owner of an open listing gets a "Close this listing" button. Only the owner can open a listing that isn't open; anyone else gets a 404.
+- **Poster tile and card detail:**
+  - If the entry has an active listing, they link to it.
+  - If it has no active listing but has a free copy, they show List for trade.
+  - Otherwise they show nothing.
+- **Test fixes:** while writing the other tests, two failed because a message the owner hadn't seen yet carried over to the other collector's page in the shared test client. A third failed on an apostrophe I expected to be escaped. All three were mistakes in the tests, not the app, and the fixes are recorded in the notes.
+- **Verification notes:** drafted in `docs/verification/phase-07.md`. The browser results are marked as pending.
+
+## What to try in the browser
+
+**Set up first:**
+
+```
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+
+This adds the new listings table to your `db.sqlite3`. Use demo mode, and two users, A and B. A private window works for B.
+
+1. **List your only copy:**
+   - As A, add one Ungraded copy of Captain Redbeard (OP99-001).
+   - On its tile, click **List for trade**. You should land on the listing page with "Listed Captain Redbeard (Ungraded) for trade." and the status "Open".
+   - Go back to My Collection. The tile should now say "Listed for trade (open): view listing", with no List for trade button. Card detail should show the same.
+2. **Try a duplicate listing:** the button is gone, so the page itself can't send a second one. If you want to try anyway, use the browser's Back button to return to a copy of My Collection from before you listed it, and click **List for trade** again. It should be refused with "already has an open listing. Nothing was listed."
+3. **As B, browse and search:**
+   - Open **Listings** and check that A's card shows its name, number, set, rarity, finish, placeholder or mock image, its grade, and "Listed by: A".
+   - Check there's no quantity and none of A's other cards.
+   - Search "redbeard", then "op99-001", then something that doesn't match.
+   - Open the listing. It shouldn't have a Close button.
+4. **As A, close it:**
+   - On the listing page, click **Close this listing**. You should see "Closed your listing…" and the status "Closed by the owner".
+   - The listing should be gone from the open listings, and "Your listings" should show it as closed.
+   - Click close again, or resubmit, and check you get "That listing is already closed. Nothing changed."
+   - As B, reload that listing's URL. It should be a 404.
+5. **Relist after closing:** as A, the tile should show **List for trade** again. Listing it should create a new open listing, while the old one stays "Closed by the owner" in Your listings.
+6. **Remove copies of a listed card:**
+   - As A, add a second Ungraded copy of a card, so you have 2, and list it.
+   - Remove one copy. The message should be the normal one, and the listing should stay open.
+   - Remove the last copy. The message should end "Your listing for it has closed: card no longer available.", and the listing should disappear from the open listings.
+   - "Your listings" should show "Closed: card no longer available", and the listing page should still show the card and grade.
+7. **Check the tiles:** the List for trade button and listing link shouldn't crowd the poster tiles or misalign the grid. Also check that a graded entry lists as, for example, "PSA 10".
+
+**What you can't test in the browser yet:** the "no free copy, so the button is hidden" case. Copies can only be reserved once trades exist in Phase 9, so for now it's covered only by the automated tests.
+
+Let me know how it goes. I'll wait for your approval before marking Phase 7 complete, committing or pushing.
+
+**6. User:**
+
+> Phase 7 worked as intended in my browser checks. Record my overall approval in docs/verification/phase-07.md, mark Phase 7 complete, and update README.md, PROMPTS.md, and HANDOFF.md so Phase 8 (Offers) is next. Rerun the five checks, keep .env out of the commit, and scan the staged changes for secrets. Then commit and push Phase 7, and stop before starting Phase 8.
+
+**Claude** (between tool calls):
+
+I'll start by reading the README and the Phase 6 entry in PROMPTS.md, so the new docs match their format.
+
+**Claude** (between tool calls):
+
+First, the verification notes: your approval and the browser results.
+
+**Claude** (between tool calls):
+
+Now the plan: the status block, Phase 7's status note and its checklists.
+
+**Claude** (between tool calls):
+
+Now the README.
+
+**Claude** (between tool calls):
+
+Now `HANDOFF.md`, rewritten for Phase 8.
+
+**Claude** (between tool calls):
+
+Now the `PROMPTS.md` entry, at the top as the newest, above the Phase 6 entry:
+
+### Summary
+- **Outcome:**
+  - **Phase 7 built and verified** by the user in the browser in demo mode ("Phase 7 worked as intended in my browser checks."). All five checks pass with 142 tests (121 before the phase: 3 TDD tests and 18 ordinary tests added, all in `trading/tests.py`).
+  - **A new `trading` app with the `Listing` model** (migration `trading/0001_initial`): its own owner, printing and grade, a nullable entry link, four statuses, a closed reason, and a database rule of one open or in-trade listing per entry.
+  - **`trading/services.py`:** create (owner-scoped lookup, free-copy check and insert in one transaction), close (a conditional update from open), and closing the listing when the last copy is removed, called from `remove_copies()` in its transaction.
+  - **Pages:** `/listings/` (browse and search open listings, plus "Your listings"), `/listings/<pk>/`, and the POST-only `/listings/new/` and `/listings/<pk>/close/`. A Listings link in the header. The List for trade control on poster tiles and card detail.
+  - **Docs:** `docs/verification/phase-07.md`, the plan (Phase 7 complete, new URLs), the README (status, listings, three new known limitations) and `HANDOFF.md` (now for Phase 8).
+  - **Also committed:** the addition to the Phase 6 entry (its final report), appended after the Phase 6 commit and left unstaged until now.
+- **Deviations:**
+  - **The user added rules beyond Claude's proposals:** a zero-free-copy case in the first TDD test; the tile links to an existing active listing and hides the button when there's no free copy; a closed listing stays closed and relisting creates a new listing; the create service looks the entry up by ID and owner with the check and insert in one transaction; the extra removal sentence appears only when a listing actually closed.
+  - **The user approved Claude's proposal** that the one-listing rule also covers "in trade", and the two extra POST-only URLs.
+  - **At the RED 2 review, the user asked for `listing.refresh_from_db()` after relisting.** It was already in the test; Claude's summary had left it out. No change was made, and Claude said so.
+- **Sideways:**
+  - **Claude's RED 2 summary omitted a line** that was in the test (`listing.refresh_from_db()` after relisting), which led the user to ask for it.
+  - **Three of the ordinary tests failed on their first run,** all from test mistakes: a "Closed your listing" message from the owner carried over to the other collector's page in the shared test client (fixed with a fresh `Client()`), and one assertion expected an escaped apostrophe in template text.
+  - **Ruff flagged an ambiguous variable name** (`l`) in a test helper, renamed to `item`.
+  - **A stray comment** added to the CSS was removed straight away.
+  - **`ruff format --check .` failed on this entry** in the final check run, because Ruff 0.17 formats `python` code blocks inside Markdown. Claude dropped the `python` label from the three quoted test blocks rather than let Ruff rewrite the quoted replies.
+
 ## 2026-12-06 — /implement Phase 6: Wanted Poster My Collection, search and sort, and the partial total
 
 ### Transcript
@@ -35,7 +479,8 @@ Each entry has this shape:
 - **User messages:** copied word for word. Message 1 was pasted in. Messages 2 to 6 appear as typed.
 - **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
 - **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
-- **Not included:** Claude's progress lines after this entry was written (staging, the secret scan and the commit) and Claude's final report after pushing, because they came after this entry was committed.
+- **Added after the commit:** Claude's progress lines after this entry was first written (staging, the secret scan, the failed first commit attempt and the commit) and Claude's final report, appended at the user's request after the Phase 6 commit (`9390ec8`) and left unstaged for Phase 7.
+- **Not included:** that request itself ("Append your final Phase 6 report and commit and push confirmation to the existing Phase 6 entry in PROMPTS.md…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private messages appeared in the conversation. Every provider call in Phase 6 was mocked or never made: My Collection reads saved prices only. No live TCG API or Grok call was made. Claude's headless render used a scratch database in its temporary folder, not the user's `db.sqlite3`.
 
 **1. User** (pasted):
@@ -414,6 +859,54 @@ The prototype README still says the search and sort recheck is pending, so I'll 
 
 Now the `PROMPTS.md` entry, at the top as the newest, above the Phase 5 entry:
 
+**Claude** (between tool calls):
+
+Next: a final check run, confirming `.env` is ignored, and staging the Phase 6 files by name.
+
+**Claude** (between tool calls):
+
+The scan is clean:
+- The only matches are the test password `x` and a plan anchor link.
+- No `.env` and no `db.sqlite3` are staged.
+- There are no email addresses or local paths.
+
+Committing and pushing:
+
+**Claude** (between tool calls):
+
+PowerShell passed the message as an argument rather than on stdin, so nothing was committed, and the push did nothing. The files are still staged. I'll write the message to a file in the scratchpad and commit from that.
+
+**Claude:**
+
+Phase 6 is complete, committed as `9390ec8` and pushed to `origin/main`. I've stopped there and haven't started Phase 7.
+
+**What I updated:**
+- **`docs/verification/phase-06.md`:**
+  - your overall approval, quoted: "Phase 6 looks good in my browser review."
+  - the five automated checks (121 tests pass, up from 110), and which tests cover each item in the plan's Phase 6 checklist
+  - what was built, the decisions you made during the phase, the three TDD tests, and the test repairs
+  - the browser steps, and what's still open
+- **Plan:** Phase 6 is marked complete, its checklists are ticked, and Phase 7 is next. The note on the total's check says that demo mode showed only the labelled demo total; a real total was checked only in tests and my headless render.
+- **README:**
+  - the status now covers Phases 1 to 6, with a short description of the poster grid, search, sort and the collection value
+  - a link to the Phase 6 notes
+  - two new known limitations: in demo mode the real value always reads "No estimate available", and the badges show "0 reserved" until Phase 9
+- **`prototypes/README.md`:** notes that the search and sort recheck carried over from the prototype passed on the real template.
+- **`HANDOFF.md`:** now for Phase 7 (Listings), with the rules for the `Listing` model, free copies, one open listing per entry, closing, last-copy removal and access.
+- **`PROMPTS.md`:**
+  - a new Phase 6 entry at the top, with this session's messages and replies word for word and a summary
+  - the summary also records my wrong test count and wrong demo total in the first drafts, both corrected before you saw the steps
+  - it doesn't include the commit steps or this report, because the entry was committed before them
+  - the commit also includes the Phase 5 entry's final report, which had been left uncommitted after the Phase 5 commit
+
+**Before committing:**
+- I reran the five checks, and they passed.
+- `.env` and `db.sqlite3` are ignored by Git and weren't staged. I staged only the 16 Phase 6 files by name.
+- I scanned the staged changes for secrets and found none: the only matches were the test password `x`, and there were no email addresses or local paths.
+- My first commit attempt failed because PowerShell passed the message as an argument, so nothing was committed then. I committed from a message file instead.
+
+The working tree is clean and matches `origin/main`.
+
 ### Summary
 - **Outcome:**
   - **Phase 6 built and verified** by the user in the browser in demo mode ("Phase 6 looks good in my browser review."). All five checks pass with 121 tests (110 before the phase: 3 TDD tests and 8 ordinary tests added).
@@ -435,6 +928,7 @@ Now the `PROMPTS.md` entry, at the top as the newest, above the Phase 5 entry:
   - **The first draft of the browser steps had the wrong demo total** ($22.35, 5 of 8 copies). Claude corrected it to $21.25, 4 of 7 copies, before handing over, and added a fresh sign-up so earlier test cards wouldn't change the numbers.
   - **The first headless Edge screenshot didn't save** when Edge was called directly from PowerShell. It worked when run through `Start-Process -Wait`.
   - **A pointless comment** added to the wear test was removed straight away.
+  - **The first commit attempt failed** (added after the commit): PowerShell 5.1 passed the here-string message as an argument instead of on stdin, so `git commit -F -` read nothing and the push was a no-op. Claude noticed, committed from a message file in the scratchpad, and pushed `9390ec8`.
 
 ## 2026-12-06 — /implement Phase 5: prices and card detail
 
