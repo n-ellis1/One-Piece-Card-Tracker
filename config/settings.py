@@ -150,5 +150,7 @@ MAILERS = {
 
 CATALOG_PROVIDER = os.environ.get("CATALOG_PROVIDER", "demo").strip().lower()
 TCGAPI_KEY = os.environ.get("TCGAPI_KEY", "").strip()
+# demo, tcgapi, or failing (a local stub that fails every refresh, for outage checks).
+PRICING_PROVIDER = os.environ.get("PRICING_PROVIDER", "demo").strip().lower()
 VISION_PROVIDER = os.environ.get("VISION_PROVIDER", "demo").strip().lower()
 XAI_API_KEY = os.environ.get("XAI_API_KEY", "").strip()

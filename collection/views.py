@@ -3,12 +3,13 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from catalog import demo_scans
 from catalog.models import CardVariant
+from catalog.pricing import attach_saved_estimates, refresh_if_due
 from catalog.providers import (
     PROVIDER_LABELS,
     DemoCatalogProvider,
@@ -42,7 +43,9 @@ INVALID_MESSAGE = (
 
 @login_required
 def my_collection(request):
-    entries = CollectionEntry.objects.filter(owner=request.user).select_related("variant")
+    entries = attach_saved_estimates(
+        CollectionEntry.objects.filter(owner=request.user).select_related("variant")
+    )
     return render(request, "collection/index.html", {"entries": entries})
 
 
@@ -198,6 +201,25 @@ def scan_results(request):
                 {"card": card, "token": make_selection_token(request.user, card)} for card in cards
             ]
     return render(request, "collection/scan_results.html", context)
+
+
+@login_required
+def card_detail(request, pk):
+    # Owner-scoped: another collector's entry, or a missing one, is a 404.
+    entry = get_object_or_404(
+        CollectionEntry.objects.select_related("variant"), pk=pk, owner=request.user
+    )
+    refresh = refresh_if_due(entry)
+    return render(
+        request,
+        "collection/detail.html",
+        {
+            "entry": entry,
+            "estimate": refresh.estimate,
+            "refresh": refresh,
+            "graded": entry.is_graded,
+        },
+    )
 
 
 @login_required

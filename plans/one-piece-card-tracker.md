@@ -7,7 +7,8 @@
   - **Phase 2: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-02.md](../docs/verification/phase-02.md).
   - **Phase 3: complete** (2026-12-06). The user verified it in the browser in demo mode. The optional live Grok check is pending. See [docs/verification/phase-03.md](../docs/verification/phase-03.md).
   - **Phase 4: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-04.md](../docs/verification/phase-04.md).
-  - **Next: Phase 5.**
+  - **Phase 5: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-05.md](../docs/verification/phase-05.md).
+  - **Next: Phase 6.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -261,24 +262,31 @@ The pricing provider interface, with a demo pricing provider and TCG API pricing
 
 The card detail page at `/collection/<pk>/` shows the full printing, the grade, and the price with its source and date ("Pricing data via TCG API, as of …"). If there is no price, it shows "No price estimate available". A graded entry with no estimate for its grade shows "No graded estimate available". On view, the page refreshes a price that is missing or more than 24 hours old. When a refresh fails, the page keeps showing the last price with its original date, and that variant and grade waits 15 minutes before trying again. Demo prices are labelled permanently. Saved data stays browsable when a provider fails.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-05.md](../docs/verification/phase-05.md).
+
+- **"Missing" means no successful check in 24 hours (user, 2026-12-06).** A successful "no price" answer counts as a check, so reopening an unpriced card uses no extra requests. A failed request records only the attempt and waits 15 minutes; the last price, its date and the last successful check are kept.
+- **Refreshes happen only on Ungraded card detail.** Graded entries never call a provider. My Collection reads saved prices only and never calls a provider.
+- **New setting `PRICING_PROVIDER`:** `demo` (default), `tcgapi` or `failing`. Demo cards always use demo pricing, except with `failing`, a local stub that fails every refresh with no network call and no key (user request, for the outage browser check). Live cards never fall back to demo prices.
+- **Still unverified:** live TCG API pricing. It has been tested only against mocked responses.
+
 ### Automated checks
 
-- [ ] Only `market_price` is used. A null `market_price` shows "No price estimate available" and never falls back to `low_price`.
-- [ ] Confirming a graded copy saves TCG API Free's `market_price` only as the variant's Ungraded estimate. No graded `PriceEstimate` is created from it.
-- [ ] A graded entry with no exact-grade estimate shows "No graded estimate available" and never shows the Ungraded price, even when the variant has one.
-- [ ] A refresh happens when the price is missing or more than 24 hours old, and not otherwise.
-- [ ] A failed refresh keeps the old price and its date and records the attempt. No new call is made within 15 minutes, and a retry is allowed after that.
-- [ ] HTTP 429 and other provider errors still render the page.
-- [ ] Demo prices stay labelled as demo.
-- [ ] Every provider call is mocked.
+- [x] Only `market_price` is used. A null `market_price` shows "No price estimate available" and never falls back to `low_price`.
+- [x] Confirming a graded copy saves TCG API Free's `market_price` only as the variant's Ungraded estimate. No graded `PriceEstimate` is created from it.
+- [x] A graded entry with no exact-grade estimate shows "No graded estimate available" and never shows the Ungraded price, even when the variant has one.
+- [x] A refresh happens when the price is missing or more than 24 hours old, and not otherwise.
+- [x] A failed refresh keeps the old price and its date and records the attempt. No new call is made within 15 minutes, and a retry is allowed after that.
+- [x] HTTP 429 and other provider errors still render the page.
+- [x] Demo prices stay labelled as demo.
+- [x] Every provider call is mocked.
 
 ### Browser verification
 
-- [ ] Open card detail for a priced demo card and check the price, source and date.
-- [ ] Open an unpriced card and check for "No price estimate available".
-- [ ] Add a priced demo printing as PSA 10. Check that the PSA 10 entry shows "No graded estimate available", while an Ungraded entry of the same printing shows the price.
-- [ ] Switch the pricing provider to a failing stub. Check that card detail and My Collection still load with the last known prices and their dates.
-- [ ] **Revisit before relying on live TCG API data:** the non-commercial confirmation and TCG API's cancellation and retention questions (PRD open decision 3).
+- [x] Open card detail for a priced demo card and check the price, source and date.
+- [x] Open an unpriced card and check for "No price estimate available".
+- [x] Add a priced demo printing as PSA 10. Check that the PSA 10 entry shows "No graded estimate available", while an Ungraded entry of the same printing shows the price.
+- [x] Switch the pricing provider to a failing stub. Check that card detail and My Collection still load with the last known prices and their dates. Done with `PRICING_PROVIDER=failing` on demo cards.
+- [ ] **Revisit before relying on live TCG API data:** the non-commercial confirmation and TCG API's cancellation and retention questions (PRD open decision 3). **Pending:** Phase 5 was verified in demo mode, and no live TCG API check was run.
 
 ---
 
@@ -519,6 +527,6 @@ The README gets the setup steps, the exact commands, demo mode, the demo logins,
 | 1. Grading companies and half grades | PSA, BGS, CGC, Other, grades 1–10 in half steps, plus Ungraded (approved 2026-12-03) | Only if the list needs to change. It is kept in one place. |
 | 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | Before the final review (Phase 12), or earlier if the user wants live art |
 | 3. Provider retention: xAI | Grok client built and mocked. Demo mode in all checks. The optional live check is pending. | Before any live Grok scan (built in Phase 3, not run yet) |
-| 3. Provider retention: TCG API | TCG API client built and mocked. Demo mode in all checks. | Before relying on live TCG API data (Phases 2 and 5), and when writing the known limitations (Phase 12) |
+| 3. Provider retention: TCG API | TCG API catalog and pricing clients built and mocked. Demo mode in all checks. | Before relying on live TCG API data (Phases 2 and 5), and when writing the known limitations (Phase 12) |
 
 Unverified provider assumptions from the PRD, such as the 90% scan target, ID stability across days and single-variant refresh cost, don't block any phase. They are checked live and recorded in `docs/research/live-provider-checks.md`.

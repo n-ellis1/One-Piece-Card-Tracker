@@ -49,3 +49,7 @@ class CollectionEntry(models.Model):
     @property
     def grade_label(self):
         return grade_label(self.grading_company, self.grade)
+
+    @property
+    def is_graded(self):
+        return self.grading_company != UNGRADED

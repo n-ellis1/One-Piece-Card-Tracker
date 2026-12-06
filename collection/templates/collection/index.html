@@ -15,6 +15,9 @@
           {% include "collection/includes/card_summary.html" with card=entry.variant %}
           <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
           <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
+          {# Saved prices only: My Collection never calls a provider. #}
+          {% include "collection/includes/price.html" with estimate=entry.estimate graded=entry.is_graded %}
+          <p><a href="{% url 'collection:detail' entry.pk %}">View card details<span class="visually-hidden"> for {{ entry.variant.name }} ({{ entry.grade_label }})</span></a></p>
           <form method="post" action="{% url 'collection:remove' entry.pk %}" class="remove-form">
             {% csrf_token %}
             <label for="remove-count-{{ entry.pk }}">Copies to remove</label>

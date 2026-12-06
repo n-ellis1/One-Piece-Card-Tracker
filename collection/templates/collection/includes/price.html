@@ -1,0 +1,12 @@
+{# The estimate for one entry's exact printing and grade. A graded entry never borrows the Ungraded price. #}
+<div class="price-estimate">
+  {% if estimate and estimate.price is not None %}
+    <p class="price-value"><strong>Price estimate:</strong> ${{ estimate.price|floatformat:2 }}</p>
+    <p class="price-source">Pricing data via {{ estimate.source_label }}{% if estimate.as_of %}, as of {{ estimate.as_of|date:"Y-m-d" }}{% endif %}</p>
+    {% if estimate.is_demo %}<p class="demo-label">Demo price: sample data, not market value.</p>{% endif %}
+  {% elif graded %}
+    <p class="price-missing">No graded estimate available</p>
+  {% else %}
+    <p class="price-missing">No price estimate available</p>
+  {% endif %}
+</div>

@@ -10,5 +10,6 @@ urlpatterns = [
     path("add/scan/", views.scan, name="scan"),
     path("add/scan/results/", views.scan_results, name="scan_results"),
     path("add/confirm/", views.confirm, name="confirm"),
+    path("<int:pk>/", views.card_detail, name="detail"),
     path("<int:pk>/remove/", views.remove, name="remove"),
 ]

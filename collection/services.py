@@ -5,6 +5,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from catalog.models import CardVariant
+from catalog.pricing import save_confirmed_price
 
 from .availability import free_copies
 from .models import CollectionEntry
@@ -58,6 +59,7 @@ def add_confirmed_copy(owner, card, grading_company, grade):
     that entry's quantity, and a different grade gets its own entry.
     Returns the updated entry.
     """
+    now = timezone.now()
     variant, _ = CardVariant.objects.update_or_create(
         provider=card.provider,
         provider_id=card.provider_id,
@@ -70,9 +72,12 @@ def add_confirmed_copy(owner, card, grading_company, grade):
             "finish": card.finish,
             "image_url": card.image_url,
             "is_demo": card.is_demo,
-            "provider_fetched_at": timezone.now(),
+            "provider_fetched_at": now,
         },
     )
+    # The search row's price is saved as the Ungraded estimate only, whatever
+    # grade is being confirmed (TCG API Free has no graded prices).
+    save_confirmed_price(variant, card, now)
     entry, _ = CollectionEntry.objects.get_or_create(
         owner=owner, variant=variant, grading_company=grading_company, grade=grade
     )

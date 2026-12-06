@@ -1,12 +1,24 @@
 import base64
+import datetime
 import io
 import json
 import urllib.error
+from decimal import Decimal
 from unittest import mock
 
 from django.test import SimpleTestCase, override_settings
 
 from . import demo_scans
+from .models import CardVariant
+from .pricing import (
+    DemoPricingProvider,
+    FailingPricingProvider,
+    PriceQuote,
+    TcgApiPricingProvider,
+    get_pricing_provider,
+    parse_as_of,
+    parse_price,
+)
 from .providers import (
     DemoCatalogProvider,
     ProviderError,
@@ -120,6 +132,111 @@ class TcgApiClientTests(SimpleTestCase):
         urlopen.side_effect = urllib.error.URLError("down")
         with self.assertRaisesRegex(ProviderError, "couldn't be reached"):
             TcgApiCatalogProvider("test-key").search("OP07-109")
+
+
+def unsaved_variant(**overrides):
+    fields = {
+        "provider": "tcgapi",
+        "provider_id": "703664",
+        "name": "Monkey.D.Luffy (109) (Parallel)",
+        "number": "OP07-109",
+        "is_demo": False,
+    }
+    fields.update(overrides)
+    return CardVariant(**fields)
+
+
+DEMO_VARIANT = {"provider": "demo", "provider_id": "demo-op99-001", "is_demo": True}
+
+
+@mock.patch("catalog.providers.urllib.request.urlopen")
+class TcgApiPricingTests(SimpleTestCase):
+    def test_reads_market_price_for_the_exact_printing_and_never_low_price(self, urlopen):
+        urlopen.side_effect = lambda *args, **kwargs: fake_response(TCGAPI_RESPONSE)
+        provider = TcgApiPricingProvider("test-key")
+
+        self.assertEqual(
+            provider.ungraded_price(unsaved_variant()),
+            PriceQuote("15.36", "2026-12-03", "tcgapi", False),
+        )
+        self.assertIn("q=OP07-109", urlopen.call_args.args[0].full_url)
+        # Null market_price stays null, even with a $30,000 low_price on the row.
+        self.assertEqual(
+            provider.ungraded_price(unsaved_variant(provider_id="747759")),
+            PriceQuote(None, None, "tcgapi", False),
+        )
+        # A printing missing from the results is a successful answer with no price.
+        self.assertEqual(
+            provider.ungraded_price(unsaved_variant(provider_id="999999")),
+            PriceQuote(None, None, "tcgapi", False),
+        )
+
+    def test_quota_and_network_errors_become_provider_errors(self, urlopen):
+        for failure in [
+            urllib.error.HTTPError("url", 429, "Too Many", {}, None),
+            urllib.error.HTTPError("url", 500, "Server Error", {}, None),
+            urllib.error.URLError("down"),
+        ]:
+            with self.subTest(failure=failure):
+                urlopen.side_effect = failure
+                with self.assertRaises(ProviderError):
+                    TcgApiPricingProvider("test-key").ungraded_price(unsaved_variant())
+
+    def test_the_failing_stub_and_demo_pricing_never_make_a_network_call(self, urlopen):
+        with self.assertRaisesRegex(ProviderError, "simulated failure"):
+            FailingPricingProvider().ungraded_price(unsaved_variant(**DEMO_VARIANT))
+        self.assertEqual(
+            DemoPricingProvider().ungraded_price(unsaved_variant(**DEMO_VARIANT)),
+            PriceQuote("1.25", "2026-12-01", "demo", True),
+        )
+        # Demo pricing never prices a live card.
+        with self.assertRaises(ProviderError):
+            DemoPricingProvider().ungraded_price(unsaved_variant())
+        urlopen.assert_not_called()
+
+
+class PricingProviderChoiceTests(SimpleTestCase):
+    def test_demo_cards_use_demo_pricing_unless_the_failing_stub_is_selected(self):
+        demo = unsaved_variant(**DEMO_VARIANT)
+        for choice in ["demo", "tcgapi"]:
+            with (
+                self.subTest(choice=choice),
+                override_settings(PRICING_PROVIDER=choice, TCGAPI_KEY=""),
+            ):
+                self.assertIsInstance(get_pricing_provider(demo), DemoPricingProvider)
+        with override_settings(PRICING_PROVIDER="failing", TCGAPI_KEY=""):
+            self.assertIsInstance(get_pricing_provider(demo), FailingPricingProvider)
+            self.assertIsInstance(get_pricing_provider(unsaved_variant()), FailingPricingProvider)
+
+    @override_settings(PRICING_PROVIDER="tcgapi", TCGAPI_KEY="real-looking-key")
+    def test_live_cards_use_tcg_api_with_a_key(self):
+        self.assertIsInstance(get_pricing_provider(unsaved_variant()), TcgApiPricingProvider)
+
+    def test_live_cards_never_fall_back_to_demo_prices(self):
+        for choice, key in [
+            ("tcgapi", ""),
+            ("tcgapi", "your-tcgapi-key-here"),
+            ("demo", "real-looking-key"),
+            ("other", "real-looking-key"),
+        ]:
+            with self.subTest(choice=choice, key=key):
+                with override_settings(PRICING_PROVIDER=choice, TCGAPI_KEY=key):
+                    with self.assertRaises(ProviderNotConfigured):
+                        get_pricing_provider(unsaved_variant())
+
+
+class PriceParsingTests(SimpleTestCase):
+    def test_prices_and_dates_are_parsed_safely(self):
+        self.assertEqual(parse_price("0.57"), Decimal("0.57"))
+        self.assertEqual(parse_price(15.355), Decimal("15.36"))
+        for bad in [None, "", "abc", "-1", "NaN", "Infinity"]:
+            with self.subTest(price=bad):
+                self.assertIsNone(parse_price(bad))
+        self.assertEqual(parse_as_of("2026-12-03"), datetime.date(2026, 12, 3))
+        self.assertEqual(parse_as_of("2026-12-03T10:00:00Z"), datetime.date(2026, 12, 3))
+        for bad in [None, "", "not a date", "2026-13-45"]:
+            with self.subTest(as_of=bad):
+                self.assertIsNone(parse_as_of(bad))
 
 
 class ProviderChoiceTests(SimpleTestCase):

@@ -1,9 +1,12 @@
 import base64
+import datetime
 import io
 import logging
 import struct
 import time
+import urllib.error
 import zlib
+from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -16,7 +19,9 @@ from django.utils.html import escape
 from PIL import Image
 
 from catalog import demo_scans
-from catalog.models import CardVariant
+from catalog import tests as catalog_tests
+from catalog.models import CardVariant, PriceEstimate
+from catalog.pricing import PriceQuote
 from catalog.providers import ProviderError
 from catalog.uploads import MAX_SCAN_BYTES
 from catalog.vision import ScanReading
@@ -1021,3 +1026,465 @@ class RemoveCopiesTests(TestCase):
         )
         self.assertContains(response, "Copies to remove")
         self.assertContains(response, "csrfmiddlewaretoken")
+
+
+@override_settings(CATALOG_PROVIDER="demo", PRICING_PROVIDER="demo")
+class GradedPriceTests(TestCase):
+    """Phase 5, TDD behavior 1: graded copies never borrow the Ungraded price."""
+
+    def test_confirmed_price_is_saved_only_as_ungraded_and_graded_entries_never_borrow_it(self):
+        user = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(user)
+        token = select_token(self.client, "OP99-001", "Captain Redbeard")
+
+        def confirm(company, grade):
+            self.client.post(
+                reverse("collection:confirm"),
+                {"t": token, "q": "OP99-001", "grading_company": company, "grade": grade},
+            )
+
+        def estimates():
+            return list(
+                PriceEstimate.objects.values_list(
+                    "grading_company", "grade", "price", "as_of", "is_demo"
+                )
+            )
+
+        # The demo row's market_price is 1.25, as of 2026-12-01, saved as demo data.
+        only_ungraded = [(UNGRADED, "", Decimal("1.25"), datetime.date(2026, 12, 1), True)]
+
+        # Confirming a graded copy saves the price only as the Ungraded estimate.
+        confirm("PSA", "10")
+        self.assertEqual(estimates(), only_ungraded)
+
+        # Confirming an Ungraded copy afterwards still leaves just that one estimate.
+        confirm(UNGRADED, "")
+        self.assertEqual(estimates(), only_ungraded)
+
+        psa = CollectionEntry.objects.get(owner=user, grading_company="PSA")
+        ungraded = CollectionEntry.objects.get(owner=user, grading_company=UNGRADED)
+
+        graded_page = self.client.get(reverse("collection:detail", args=[psa.pk]))
+        self.assertContains(graded_page, "PSA 10")
+        self.assertContains(graded_page, "No graded estimate available")
+        self.assertNotContains(graded_page, "$1.25")
+
+        ungraded_page = self.client.get(reverse("collection:detail", args=[ungraded.pk]))
+        self.assertContains(ungraded_page, "$1.25")
+        self.assertContains(ungraded_page, "Pricing data via demo prices, as of 2026-12-01")
+        self.assertContains(ungraded_page, "Demo price: sample data, not market value.")
+        self.assertNotContains(ungraded_page, "No graded estimate available")
+
+
+class FakePricing:
+    """A mocked pricing provider that records every call. Never touches the network."""
+
+    def __init__(self, quote):
+        self.quote = quote
+        self.calls = []
+
+    def ungraded_price(self, variant):
+        self.calls.append(variant.provider_id)
+        return self.quote
+
+
+class PricingDetailTestCase(TestCase):
+    """Card detail with a mocked pricing provider that returns $2.50 as of 2026-12-05."""
+
+    fake_class = FakePricing
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(self.owner)
+        self.fake = self.fake_class(PriceQuote("2.50", "2026-12-05", "tcgapi", False))
+        patcher = mock.patch("catalog.pricing.get_pricing_provider", return_value=self.fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def entry_with(self, provider_id, *, price=None, as_of=None, checked_ago=None):
+        """A live Ungraded entry, with a stored estimate last checked `checked_ago` ago."""
+        variant = make_variant(
+            provider="tcgapi", provider_id=provider_id, name=f"Card {provider_id}", is_demo=False
+        )
+        if checked_ago is not None:
+            checked_at = timezone.now() - checked_ago
+            PriceEstimate.objects.create(
+                variant=variant,
+                price=price,
+                as_of=as_of,
+                source="tcgapi",
+                last_success_at=checked_at,
+                last_attempt_at=checked_at,
+            )
+        return CollectionEntry.objects.create(
+            owner=self.owner, variant=variant, grading_company=UNGRADED, grade="", quantity=1
+        )
+
+    def open_detail(self, entry):
+        return self.client.get(reverse("collection:detail", args=[entry.pk]))
+
+
+class RefreshTimingTests(PricingDetailTestCase):
+    """Phase 5, TDD behavior 2: refresh only when there's no successful check in 24 hours."""
+
+    def test_refreshes_only_when_never_checked_or_last_checked_over_24_hours_ago(self):
+        old = datetime.date(2026, 11, 1)
+
+        # Never checked: refreshed, and the new price and date are shown.
+        never = self.entry_with("never")
+        page = self.open_detail(never)
+        self.assertEqual(self.fake.calls, ["never"])
+        self.assertContains(page, "$2.50")
+        self.assertContains(page, "Pricing data via TCG API, as of 2026-12-05")
+
+        # Checked 23 hours ago: not refreshed; the stored price and date stay.
+        fresh = self.entry_with(
+            "fresh", price=Decimal("1.00"), as_of=old, checked_ago=datetime.timedelta(hours=23)
+        )
+        page = self.open_detail(fresh)
+        self.assertEqual(self.fake.calls, ["never"])
+        self.assertContains(page, "$1.00")
+        self.assertContains(page, "as of 2026-11-01")
+
+        # A successful "no price" answer 23 hours ago also counts as a check.
+        unpriced = self.entry_with("unpriced", checked_ago=datetime.timedelta(hours=23))
+        page = self.open_detail(unpriced)
+        self.assertEqual(self.fake.calls, ["never"])
+        self.assertContains(page, "No price estimate available")
+
+        # Checked 25 hours ago: refreshed; the new price and date replace the old ones.
+        stale = self.entry_with(
+            "stale", price=Decimal("1.00"), as_of=old, checked_ago=datetime.timedelta(hours=25)
+        )
+        page = self.open_detail(stale)
+        self.assertEqual(self.fake.calls, ["never", "stale"])
+        self.assertContains(page, "$2.50")
+        self.assertContains(page, "as of 2026-12-05")
+        estimate = PriceEstimate.objects.get(variant=stale.variant)
+        self.assertLess(timezone.now() - estimate.last_success_at, datetime.timedelta(minutes=1))
+
+        # Opening a just-refreshed card again makes no new call.
+        self.open_detail(stale)
+        self.open_detail(never)
+        self.assertEqual(self.fake.calls, ["never", "stale"])
+
+
+class FlakyPricing(FakePricing):
+    """A mocked provider that fails while `failing` is True. Never touches the network."""
+
+    failing = True
+
+    def ungraded_price(self, variant):
+        self.calls.append(variant.provider_id)
+        if self.failing:
+            raise ProviderError("The catalog's daily request limit has been reached.")
+        return self.quote
+
+
+class FailedRefreshTests(PricingDetailTestCase):
+    """Phase 5, TDD behavior 3: a failed refresh keeps the last price and waits 15 minutes."""
+
+    fake_class = FlakyPricing
+
+    def test_failed_refresh_keeps_the_last_price_and_retries_only_after_15_minutes(self):
+        stale_at = timezone.now() - datetime.timedelta(hours=25)
+        entry = self.entry_with(
+            "stale",
+            price=Decimal("1.00"),
+            as_of=datetime.date(2026, 11, 1),
+            checked_ago=datetime.timedelta(hours=25),
+        )
+        estimate = PriceEstimate.objects.get(variant=entry.variant)
+
+        # The refresh fails: the last price and its original date stay on screen,
+        # with a notice, and the attempt is recorded. The last success is unchanged.
+        page = self.open_detail(entry)
+        self.assertEqual(self.fake.calls, ["stale"])
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "$1.00")
+        self.assertContains(page, "Pricing data via TCG API, as of 2026-11-01")
+        self.assertContains(page, escape("The price couldn't be refreshed just now."))
+        estimate.refresh_from_db()
+        self.assertEqual(estimate.price, Decimal("1.00"))
+        self.assertEqual(estimate.as_of, datetime.date(2026, 11, 1))
+        self.assertLess(abs(estimate.last_success_at - stale_at), datetime.timedelta(seconds=5))
+        self.assertLess(timezone.now() - estimate.last_attempt_at, datetime.timedelta(minutes=1))
+
+        # Reopening within 15 minutes makes no new call, even once the provider is back.
+        self.fake.failing = False
+        PriceEstimate.objects.filter(pk=estimate.pk).update(
+            last_attempt_at=timezone.now() - datetime.timedelta(minutes=14)
+        )
+        page = self.open_detail(entry)
+        self.assertEqual(self.fake.calls, ["stale"])
+        self.assertContains(page, "$1.00")
+
+        # After 15 minutes the retry is allowed, and its new price replaces the old one.
+        PriceEstimate.objects.filter(pk=estimate.pk).update(
+            last_attempt_at=timezone.now() - datetime.timedelta(minutes=16)
+        )
+        page = self.open_detail(entry)
+        self.assertEqual(self.fake.calls, ["stale", "stale"])
+        self.assertContains(page, "$2.50")
+        self.assertContains(page, "as of 2026-12-05")
+        self.assertNotContains(page, escape("The price couldn't be refreshed just now."))
+
+    def test_a_failed_first_check_shows_no_price_and_also_waits_15_minutes(self):
+        entry = self.entry_with("never")
+
+        page = self.open_detail(entry)
+        self.assertEqual(self.fake.calls, ["never"])
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "No price estimate available")
+        self.assertContains(page, escape("The price couldn't be refreshed just now."))
+        estimate = PriceEstimate.objects.get(variant=entry.variant)
+        self.assertIsNone(estimate.price)
+        self.assertIsNone(estimate.last_success_at)
+        self.assertIsNotNone(estimate.last_attempt_at)
+
+        self.open_detail(entry)
+        self.assertEqual(self.fake.calls, ["never"])
+
+
+class GradedEntriesNeverRefreshTests(PricingDetailTestCase):
+    def test_a_graded_entry_never_calls_a_provider_or_borrows_the_ungraded_price(self):
+        ungraded = self.entry_with(
+            "luffy", price=Decimal("15.36"), checked_ago=datetime.timedelta(days=3)
+        )
+        graded = CollectionEntry.objects.create(
+            owner=self.owner,
+            variant=ungraded.variant,
+            grading_company="PSA",
+            grade="10",
+            quantity=1,
+        )
+
+        page = self.open_detail(graded)
+
+        self.assertEqual(self.fake.calls, [])
+        self.assertContains(page, "PSA 10")
+        self.assertContains(page, "No graded estimate available")
+        self.assertNotContains(page, "$15.36")
+
+
+def tcgapi_urlopen(*args, **kwargs):
+    return catalog_tests.fake_response(catalog_tests.TCGAPI_RESPONSE)
+
+
+@override_settings(CATALOG_PROVIDER="tcgapi", PRICING_PROVIDER="tcgapi", TCGAPI_KEY="test-key")
+@mock.patch("catalog.providers.urllib.request.urlopen", side_effect=tcgapi_urlopen)
+class TcgApiPricingFlowTests(TestCase):
+    """The real TCG API clients end to end, with every HTTP call mocked."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(self.owner)
+
+    def confirm(self, name, company, grade):
+        token = select_token(self.client, "OP07-109", name)
+        self.client.post(
+            reverse("collection:confirm"),
+            {"t": token, "q": "OP07-109", "grading_company": company, "grade": grade},
+        )
+        return CollectionEntry.objects.get(
+            owner=self.owner, variant__name=name, grading_company=company, grade=grade
+        )
+
+    def test_confirming_a_graded_copy_saves_market_price_only_as_the_ungraded_estimate(self, _):
+        graded = self.confirm("Monkey.D.Luffy (109) (Parallel)", "BGS", "9.5")
+
+        self.assertEqual(
+            list(
+                PriceEstimate.objects.values_list(
+                    "grading_company", "grade", "price", "as_of", "source", "is_demo"
+                )
+            ),
+            [(UNGRADED, "", Decimal("15.36"), datetime.date(2026, 12, 3), "tcgapi", False)],
+        )
+        page = self.client.get(reverse("collection:detail", args=[graded.pk]))
+        self.assertContains(page, "No graded estimate available")
+        self.assertNotContains(page, "15.36")
+
+    def test_ungraded_detail_shows_the_tcg_api_source_and_date(self, urlopen):
+        entry = self.confirm("Monkey.D.Luffy (109)", UNGRADED, "")
+        calls = urlopen.call_count
+
+        page = self.client.get(reverse("collection:detail", args=[entry.pk]))
+
+        self.assertContains(page, "$0.57")
+        self.assertContains(page, "Pricing data via TCG API, as of 2026-12-03")
+        self.assertNotContains(page, "Demo price")
+        # Checked when confirmed, so opening it makes no new request.
+        self.assertEqual(urlopen.call_count, calls)
+
+    def test_a_null_market_price_never_falls_back_to_low_price(self, urlopen):
+        entry = self.confirm("Monkey.D.Luffy (CS 2024 Event Pack)", UNGRADED, "")
+        # Make it due, so the detail page asks the provider again.
+        PriceEstimate.objects.update(
+            last_success_at=timezone.now() - datetime.timedelta(days=2),
+            last_attempt_at=timezone.now() - datetime.timedelta(days=2),
+        )
+        calls = urlopen.call_count
+
+        page = self.client.get(reverse("collection:detail", args=[entry.pk]))
+
+        self.assertEqual(urlopen.call_count, calls + 1)
+        self.assertContains(page, "No price estimate available")
+        self.assertNotContains(page, "30000")
+        self.assertNotContains(page, "30,000")
+        estimate = PriceEstimate.objects.get()
+        self.assertIsNone(estimate.price)
+        self.assertLess(timezone.now() - estimate.last_success_at, datetime.timedelta(minutes=1))
+
+    def test_http_429_and_other_errors_still_render_the_page_with_the_last_price(self, urlopen):
+        entry = self.confirm("Monkey.D.Luffy (109)", UNGRADED, "")
+        for failure in [
+            urllib.error.HTTPError("url", 429, "Too Many Requests", {}, None),
+            urllib.error.HTTPError("url", 500, "Server Error", {}, None),
+            urllib.error.URLError("down"),
+        ]:
+            with self.subTest(failure=failure):
+                PriceEstimate.objects.update(
+                    last_success_at=timezone.now() - datetime.timedelta(days=2),
+                    last_attempt_at=timezone.now() - datetime.timedelta(days=2),
+                )
+                urlopen.side_effect = failure
+
+                page = self.client.get(reverse("collection:detail", args=[entry.pk]))
+
+                self.assertEqual(page.status_code, 200)
+                self.assertContains(page, "$0.57")
+                self.assertContains(page, "as of 2026-12-03")
+                self.assertContains(page, escape("The price couldn't be refreshed just now."))
+                self.assertEqual(PriceEstimate.objects.get().price, Decimal("0.57"))
+
+
+class DemoPricingTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(self.owner)
+        self.entry = CollectionEntry.objects.create(
+            owner=self.owner,
+            variant=make_variant(),
+            grading_company=UNGRADED,
+            grade="",
+            quantity=1,
+        )
+
+    def open_detail(self):
+        return self.client.get(reverse("collection:detail", args=[self.entry.pk]))
+
+    @override_settings(PRICING_PROVIDER="demo")
+    def test_a_refreshed_demo_price_keeps_its_demo_label(self):
+        page = self.open_detail()
+
+        self.assertContains(page, "$1.25")
+        self.assertContains(page, "Pricing data via demo prices, as of 2026-12-01")
+        self.assertContains(page, "Demo price: sample data, not market value.")
+        self.assertTrue(PriceEstimate.objects.get().is_demo)
+
+        page = self.client.get(reverse("collection:index"))
+        self.assertContains(page, "Demo price: sample data, not market value.")
+
+    @override_settings(PRICING_PROVIDER="failing", TCGAPI_KEY="")
+    @mock.patch("catalog.providers.urllib.request.urlopen")
+    def test_the_failing_stub_simulates_an_outage_on_a_demo_card_without_a_network_call(
+        self, urlopen
+    ):
+        two_days_ago = timezone.now() - datetime.timedelta(days=2)
+        PriceEstimate.objects.create(
+            variant=self.entry.variant,
+            price=Decimal("1.25"),
+            as_of=datetime.date(2026, 12, 1),
+            source="demo",
+            is_demo=True,
+            last_success_at=two_days_ago,
+            last_attempt_at=two_days_ago,
+        )
+
+        page = self.open_detail()
+
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "$1.25")
+        self.assertContains(page, "as of 2026-12-01")
+        self.assertContains(page, "Demo price: sample data, not market value.")
+        self.assertContains(page, escape("The price couldn't be refreshed just now."))
+        urlopen.assert_not_called()
+        self.assertContains(self.client.get(reverse("collection:index")), "$1.25")
+
+
+class LiveCardWithoutPricingTests(TestCase):
+    @override_settings(PRICING_PROVIDER="demo")
+    @mock.patch("catalog.providers.urllib.request.urlopen")
+    def test_a_live_card_in_demo_pricing_keeps_its_saved_price_and_records_no_attempt(
+        self, urlopen
+    ):
+        owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(owner)
+        variant = make_variant(provider="tcgapi", provider_id="live", is_demo=False)
+        two_days_ago = timezone.now() - datetime.timedelta(days=2)
+        PriceEstimate.objects.create(
+            variant=variant,
+            price=Decimal("3.00"),
+            as_of=datetime.date(2026, 11, 1),
+            source="tcgapi",
+            last_success_at=two_days_ago,
+            last_attempt_at=two_days_ago,
+        )
+        entry = CollectionEntry.objects.create(
+            owner=owner, variant=variant, grading_company=UNGRADED, grade="", quantity=1
+        )
+
+        page = self.client.get(reverse("collection:detail", args=[entry.pk]))
+
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "$3.00")
+        self.assertContains(page, "as of 2026-11-01")
+        self.assertContains(page, "Demo pricing only prices demo cards.")
+        self.assertEqual(PriceEstimate.objects.get().last_attempt_at, two_days_ago)
+        urlopen.assert_not_called()
+
+
+class CardDetailAccessTests(PricingDetailTestCase):
+    def test_only_the_owner_can_open_a_card_and_others_never_trigger_a_refresh(self):
+        entry = self.entry_with("mine")
+        url = reverse("collection:detail", args=[entry.pk])
+
+        self.client.force_login(User.objects.create_user(username="usopp", password="x"))
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(
+            self.client.get(reverse("collection:detail", args=[99999])).status_code, 404
+        )
+
+        self.client.logout()
+        self.assertRedirects(self.client.get(url), f"{reverse('accounts:login')}?next={url}")
+
+        self.assertEqual(self.fake.calls, [])
+        self.assertFalse(PriceEstimate.objects.exists())
+
+
+class MyCollectionSavedPricesTests(PricingDetailTestCase):
+    def test_my_collection_shows_saved_prices_only_and_never_calls_a_provider(self):
+        priced = self.entry_with(
+            "priced",
+            price=Decimal("4.20"),
+            as_of=datetime.date(2026, 11, 1),
+            checked_ago=datetime.timedelta(days=5),
+        )
+        self.entry_with("unpriced")
+        CollectionEntry.objects.create(
+            owner=self.owner,
+            variant=priced.variant,
+            grading_company="CGC",
+            grade="9",
+            quantity=1,
+        )
+
+        page = self.client.get(reverse("collection:index"))
+
+        self.assertEqual(self.fake.calls, [])
+        self.assertContains(page, "$4.20", count=1)
+        self.assertContains(page, "Pricing data via TCG API, as of 2026-11-01")
+        self.assertContains(page, "No price estimate available", count=1)
+        self.assertContains(page, "No graded estimate available", count=1)
+        self.assertContains(page, f'href="{reverse("collection:detail", args=[priced.pk])}"')

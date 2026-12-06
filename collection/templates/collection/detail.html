@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}{{ entry.variant.name }} · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'collection:index' %}">Back to My Collection</a></p>
+  <h1>{{ entry.variant.name }}</h1>
+
+  <section class="paper-panel entry">
+    {% include "collection/includes/card_summary.html" with card=entry.variant %}
+    <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
+    <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
+    {% include "collection/includes/price.html" %}
+    {% if refresh.message %}
+      <p class="notice price-notice" role="status">{{ refresh.message }}</p>
+    {% endif %}
+  </section>
+{% endblock %}

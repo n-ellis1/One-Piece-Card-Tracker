@@ -1,5 +1,7 @@
 from django.db import models
 
+from collection.grades import COMPANY_CHOICES, UNGRADED
+
 from .images import display_image_url
 
 
@@ -40,3 +42,48 @@ class CardVariant(models.Model):
     @property
     def display_image(self):
         return display_image_url(self.is_demo, self.image_url)
+
+
+class PriceEstimate(models.Model):
+    """The stored price for one exact printing at one exact grade.
+
+    A graded entry only ever uses the estimate for its own grade. TCG API Free
+    has no graded prices, so its market_price is saved as the Ungraded estimate.
+    `last_success_at` drives the 24-hour refresh; `last_attempt_at` drives the
+    15-minute wait after a failed refresh. A successful "no price" answer is
+    still a successful check.
+    """
+
+    variant = models.ForeignKey(CardVariant, on_delete=models.CASCADE, related_name="prices")
+    grading_company = models.CharField(max_length=10, choices=COMPANY_CHOICES, default=UNGRADED)
+    grade = models.CharField(max_length=4, blank=True, default="")
+    price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    source = models.CharField(max_length=20, blank=True, default="")
+    as_of = models.DateField(null=True, blank=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    is_demo = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["variant", "grading_company", "grade"],
+                name="unique_price_per_variant_grade",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(grading_company=UNGRADED, grade="")
+                    | (~models.Q(grading_company=UNGRADED) & ~models.Q(grade=""))
+                ),
+                name="price_grade_matches_company",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.variant.name} · {self.grading_company} {self.grade} · {self.price}"
+
+    SOURCE_LABELS = {"demo": "demo prices", "tcgapi": "TCG API"}
+
+    @property
+    def source_label(self):
+        return self.SOURCE_LABELS.get(self.source, self.source or "an unknown source")

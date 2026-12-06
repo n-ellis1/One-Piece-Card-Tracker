@@ -28,6 +28,388 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 5: prices and card detail
+
+### Transcript
+
+- **User messages:** copied word for word. Messages 1 and 2 were pasted in. Messages 3 to 7 appear as typed.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, the `/implement` and `/tdd` skill text Claude read, and one automatic "the user hasn't heard from you in a while" reminder from the app (not a user message). The session started after `/clear`.
+- **Not included:** Claude's last reply, the report after committing and pushing, because it was written after this entry was committed.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Every provider call in Phase 5 was mocked or served by the demo or `failing` providers; no live TCG API or Grok call was made.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 5
+>
+> Read HANDOFF.md and pick up with prices and card detail. I want to open
+> a card from My Collection and see its printing, grade, and price source
+> and date when a price is available. Keep the detail page owner-only.
+>
+> Use TCG API Free’s market price only for Ungraded copies. If there’s
+> no estimate for a card’s exact grade, show the no-graded-estimate
+> message. Follow the plan’s refresh and retry rules, and keep the last
+> known price and its date visible if a refresh fails. Use demo mode
+> for browser verification and mock provider calls in the tests.
+>
+> Stick to Phase 5. Pause at each expected TDD failure so I can review
+> it before you write the fix. Run the five checks and tell me what to
+> try in the browser. Wait for my approval before marking the phase
+> complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll start by reading the handoff notes and the current code.
+
+**Claude:**
+
+I've read the handoff notes, the PRD, the plan and the current code. Before I write anything, here's my Phase 5 design and the behaviours I'd build with TDD.
+
+**Design:**
+- **`PriceEstimate` model** in `catalog`: one row per variant and grade. It stores the price, source, as-of date, last successful check, last attempt and a demo flag.
+- **`catalog/pricing.py`:** a demo pricing provider, a TCG API pricing provider and a `failing` stub, chosen with a new `PRICING_PROVIDER` setting.
+  - Demo cards are always priced by the demo provider, the same way demo scans always search the demo catalog.
+  - The `failing` stub is only there for the browser check where a provider is down.
+  - The TCG API provider searches by card number, matches the provider ID and reads only `market_price`.
+- **Confirm** saves the search row's `market_price` as the variant's **Ungraded** estimate only, whatever grade you confirm.
+- **`/collection/<pk>/` card detail** is owner-only, so another collector's entry or a missing one is a 404.
+  - It shows the full printing, grade, quantity, and the price with its source and date. For example: "Pricing data via TCG API, as of …", or a permanent demo label.
+  - It shows "No price estimate available", or "No graded estimate available" for a graded entry. A graded entry never calls the provider and never uses the Ungraded price.
+- **My Collection** gets a link to each card's detail page and shows the stored price and date. It makes no provider calls, so it always loads.
+
+**One reading of the plan to check with you:** I'm treating "missing" as *no successful check in the last 24 hours*. A card the provider says has no price (such as Navigator Mira) is then checked again after 24 hours, not on every page view. That keeps us inside the 100-requests-a-day quota.
+
+**TDD behaviours (please approve, or change them):**
+1. **Graded copies never borrow the Ungraded price.** Confirm a priced demo card as PSA 10 and as Ungraded. Only an Ungraded estimate is saved. The PSA 10 detail page shows "No graded estimate available", and the Ungraded page shows the price with its source and date. This is the rule that's easiest to get subtly wrong, and it can be checked from the outside.
+2. **When a refresh happens.** A detail view calls the provider when there's no estimate or the last successful check is more than 24 hours old, and doesn't call it otherwise. It's a clear time rule, checked with a mocked provider and a fixed clock.
+3. **A failed refresh keeps the last price and waits 15 minutes.** The old price and its original date stay on the page and the attempt is recorded. There's no new call within 15 minutes, and a retry happens after that. This is the outage behaviour, and its edges are easy to describe in a test.
+
+The other Phase 5 checks get ordinary tests: only `market_price` is used, HTTP 429 still shows the page, demo labels stay, and owner-only access.
+
+Shall I go ahead with these three?
+
+**2. User** (pasted):
+
+> Yep, go ahead with those three. A successful “no price available” response should count as a check for the next 24 hours, so opening the card repeatedly doesn’t use up requests. A failed request should use the 15-minute retry window. Keep My Collection on saved prices only.
+>
+> One thing to clarify for the browser check: since demo cards always use demo pricing, make sure there’s a way to simulate a failed refresh on a demo card without calling the live API or needing a key. Keep real keys in .env and out of logs and Git.
+>
+> Start with the graded-price test, show me the expected failure, and wait for my approval before writing the fix.
+
+**Claude** (between tool calls):
+
+I'll build just enough scaffolding for the test to run: the `PriceEstimate` model, its migration and a bare owner-only detail page with no prices yet.
+
+**Claude** (between tool calls):
+
+Now the bare detail view, URL and template, which have no price logic yet:
+
+**Claude** (between tool calls):
+
+Now the test, appended to `collection/tests.py`:
+
+**Claude:**
+
+The first test fails for the expected reason.
+
+**The test:** `GradedPriceTests.test_confirmed_price_is_saved_only_as_ungraded_and_graded_entries_never_borrow_it`, added at the end of `collection/tests.py`.
+1. It confirms the demo card Captain Redbeard (OP99-001, demo price $1.25 as of 2026-12-01) as **PSA 10** first, then as **Ungraded**.
+2. It checks that exactly one `PriceEstimate` was saved: Ungraded, $1.25, as of 2026-12-01, flagged as demo. There's no PSA 10 row, even though the graded copy was confirmed first.
+3. The **PSA 10** detail page must show "PSA 10" and "No graded estimate available", and must not show "$1.25".
+4. The **Ungraded** detail page must show "$1.25", "Pricing data via demo prices, as of 2026-12-01" and "Demo price: sample data, not market value.", and must not show the graded message.
+
+**Why it fails:** it fails on an assertion, not because something is missing. The test ran and stopped at step 2 with `[] != [('UNGRADED', '', Decimal('1.25'), date(2026, 12, 1), True)]`. Confirm doesn't save any price yet. Only the scaffolding is in place:
+- the `PriceEstimate` model and its migration (`catalog/migrations/0002_price_estimate.py`)
+- a bare owner-only `/collection/<pk>/` page that shows the card and grade, with no price
+
+**What passing will prove:**
+- Confirming any grade saves TCG API Free's `market_price` only as the Ungraded estimate.
+- A graded entry never shows the Ungraded price.
+- The Ungraded entry shows the price with its source, its date and the permanent demo label.
+
+**Changes from your notes:** I've added them to the design.
+- A successful "no price" answer counts as a check for 24 hours.
+- A failed request waits 15 minutes before the next try.
+- My Collection reads saved prices only and never calls a provider.
+- For the browser check, `PRICING_PROVIDER=failing` in `.env` turns on a local stub that fails every refresh, demo cards included. It makes no network call and needs no key. Keys stay in `.env` only, which isn't in Git, and are never logged.
+
+If you're happy with this test, I'll write the fix.
+
+**3. User:**
+
+> The test looks good with one change. Right after confirming PSA 10, check that the only saved estimate is the Ungraded $1.25 demo price. Then confirm the Ungraded copy and check that there’s still just one estimate. Keep both detail-page checks. Rerun the test and show me the expected RED before writing the fix.
+
+**Claude:**
+
+I made the change, and the test still fails for the expected reason.
+
+**What changed:** the test now checks the saved estimates at two points.
+1. Right after confirming **PSA 10**, the only saved estimate must be Ungraded, $1.25, as of 2026-12-01, flagged as demo.
+2. After confirming **Ungraded**, there must still be just that one estimate.
+
+Both detail-page checks are unchanged: PSA 10 shows "No graded estimate available" and never $1.25, and Ungraded shows $1.25 with "Pricing data via demo prices, as of 2026-12-01" and the demo label.
+
+**RED:** it fails on an assertion at `collection/tests.py:1055`, the first check right after the PSA 10 confirm:
+
+```
+AssertionError: Lists differ: [] != [('UNGRADED', '', Decimal('1.25'), datetime.date(2026, 12, 1), True)]
+```
+
+Confirming the graded copy saves no estimate yet. The test stops at that first check, so the second check and the page checks haven't run.
+
+**What passing will prove:** confirming a graded copy saves the search row's price only as the Ungraded estimate, and never as a graded one. A later Ungraded confirm doesn't add a duplicate. The two detail pages then keep graded and Ungraded prices apart.
+
+If you approve, I'll write the fix.
+
+**4. User:**
+
+> Yep, write the fix. Save the catalog price as the Ungraded estimate even when I confirm a graded copy, and keep the detail pages separate as tested. Rerun this test and the existing suite, then pause at the expected RED for the refresh timing test.
+
+**Claude** (between tool calls):
+
+I'll write the fix: a small pricing module, saving the price at confirm, and a price block on the detail page that picks the exact grade.
+
+**Claude** (between tool calls):
+
+The fix passes, with no regressions: the graded-price test is **GREEN**, and all **90** tests pass.
+
+Now the scaffolding for behaviour 2, so the refresh test can run: the pricing providers, the `PRICING_PROVIDER` setting, and a refresh hook in the detail view that doesn't refresh anything yet.
+
+**Claude** (between tool calls):
+
+Now the refresh-timing test:
+
+**Claude:**
+
+The graded-price fix is in, and the refresh-timing test is at the expected RED.
+
+**Behaviour 1 is GREEN.** The graded-price test passes, and so do all 90 existing tests.
+- The confirmed card's catalog price is always saved as the Ungraded estimate, whatever grade you confirm.
+- Each detail page looks up the estimate for its own exact grade only. With no estimate, a graded entry shows "No graded estimate available" and an Ungraded entry shows "No price estimate available".
+- The code is in `catalog/pricing.py`, with the call in `add_confirmed_copy` and the price block in `collection/templates/collection/includes/price.html`.
+
+**Your question:** the fix implements the behaviour, not just the test. The test passes because the detail page reads only the estimate stored for the entry's own grade, and confirm never saves a graded estimate.
+
+**Scaffolding added for behaviour 2:**
+- **Pricing providers:** demo, TCG API (searches by card number and reads only `market_price`) and a `failing` stub.
+- **`PRICING_PROVIDER` setting:** added to `config/settings.py` and `.env.example`, where the key stays a placeholder.
+- **`PRICING_PROVIDER=failing`:** fails every refresh, demo cards included, with no network call and no key.
+- **`refresh_if_due(entry)` hook:** the detail view calls it, but it doesn't refresh anything yet.
+
+**Behaviour 2 is RED.** The test is `RefreshTimingTests.test_refreshes_only_when_never_checked_or_last_checked_over_24_hours_ago`. It uses a mocked provider that records each call and returns $2.50 as of 2026-12-05. Each case is an Ungraded live card:
+
+| Case | Expected |
+|---|---|
+| Never checked | 1 call; the page shows $2.50 and "Pricing data via TCG API, as of 2026-12-05" |
+| Checked 23 h ago ($1.00, as of 2026-11-01) | no call; the stored $1.00 and its date stay |
+| A successful "no price" check 23 h ago | no call; "No price estimate available" |
+| Checked 25 h ago | 1 call; $2.50 and the new date replace the old ones, and the last successful check is updated |
+| Reopening both refreshed cards | no new calls |
+
+It fails on an assertion at `collection/tests.py:1128`, the first case: `[] != ['never']`. The hook doesn't call the provider yet. In the full suite, this is the only failure: 91 ran, 1 failed.
+
+**What passing will prove:** a card is refreshed only when it has no successful check in the last 24 hours. A successful "no price" answer counts as a check, so opening a card again and again uses no extra requests.
+
+Approve the test (or change it) and I'll write the fix.
+
+**5. User:**
+
+> Yep, write the refresh timing fix. Keep refreshes on the Ungraded card detail page and keep My Collection on saved data only. A successful check should update the last-checked time even if the provider returns no price. Rerun this test and the full suite, then pause at the expected RED for the failed-refresh and 15-minute retry test.
+
+**Claude** (between tool calls):
+
+I'll write the refresh fix now. One addition beyond the timing rule: a provider error is caught so the page still renders, but the attempt isn't recorded and there's no wait or notice yet. That's behaviour 3. Without the catch, the next test would crash instead of failing on an assertion.
+
+**Claude** (between tool calls):
+
+GREEN: the refresh-timing test passes, and the full suite passes (91 tests). Now the failed-refresh test:
+
+**Claude** (between tool calls):
+
+I'll tidy the test structure before running it. Subclassing the timing tests and blanking the inherited test is awkward, so both classes will share a small base class instead. That's a mechanical change to the approved timing test, and its assertions don't change. I'll also keep TDD to one test for this behaviour, and add the "failed first check" case as an ordinary test after GREEN.
+
+**Claude:**
+
+The refresh fix is in and passing, and the failed-refresh test is at the expected RED.
+
+**Behaviour 2 is GREEN.** The timing test passes, and the full suite passes (91 tests).
+- `refresh_if_due()` refreshes only Ungraded entries, and only when there's no successful check in the last 24 hours.
+- Every successful check updates the last-checked time, including a "no price" answer.
+- Graded entries never call a provider.
+- **Your question:** this implements the behaviour, not just the test. The view decides from the stored last-checked time, and a "no price" answer records a check like any other.
+
+**Two other things in the fix:**
+- If the provider isn't set up for a live card, the page shows the stored price, and no call or attempt is recorded.
+- A provider error is caught so the page renders, but nothing is recorded yet. That's behaviour 3.
+- The provider is called outside any transaction, so no database lock is held during the request.
+- My Collection is unchanged: it never calls `refresh_if_due`.
+
+**Test structure:** both pricing test classes now share a base class, `PricingDetailTestCase`, with the mocked provider and helpers. The approved timing test's assertions are unchanged.
+
+**Behaviour 3 is RED.** The test is `FailedRefreshTests.test_failed_refresh_keeps_the_last_price_and_retries_only_after_15_minutes`. The mocked provider fails with the HTTP 429 message until it's switched back on.
+
+| Step | Expected |
+|---|---|
+| Open a card last checked 25 h ago ($1.00, as of 2026-11-01); the refresh fails | 1 call; the page loads (200) with $1.00, "Pricing data via TCG API, as of 2026-11-01" and the notice "The price couldn't be refreshed just now."; the stored price and date are unchanged, the last success is unchanged, and the last attempt is now |
+| Provider back up, last attempt 14 min ago | no call; $1.00 still shown |
+| Last attempt 16 min ago | 1 retry; $2.50 and "as of 2026-12-05" replace the old price, and the notice is gone |
+
+It fails on an assertion at `collection/tests.py:1204`, the notice check. The checks before it already pass: one call, status 200, and $1.00 with its original date. The failure isn't recorded or explained yet.
+
+**What passing will prove:**
+- A failed refresh never erases the last known price or its date.
+- The collector is told the refresh failed.
+- The attempt is recorded, so the same card isn't retried for 15 minutes, and a retry after that can bring in the new price.
+
+After GREEN, I'll add ordinary tests for:
+- a failed first check, which should show "No price estimate available" and also wait 15 minutes
+- HTTP 429 from the real TCG API client
+- `low_price` being ignored
+- the `failing` stub on demo cards
+- owner-only access to the detail page
+
+Approve the test (or change it) and I'll write the fix.
+
+**6. User:**
+
+> Yep, write the fix. Record the failed attempt, show the notice, and keep the last known price, its date, and the last successful check as they were. After 15 minutes, a successful retry should update the price and clear the notice. Go ahead with the remaining Phase 5 tests and run the five checks. Then give me the demo-mode browser steps and wait for my approval before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll write the fix first.
+
+**Claude** (between tool calls):
+
+The failure is just HTML escaping: Django renders the apostrophe in "couldn't" as `&#x27;`, so the test is matching unescaped text. I'll repair the test mechanically by escaping the text it looks for. What it asserts doesn't change.
+
+**Claude** (between tool calls):
+
+GREEN: all 92 tests pass. Now I'll add the remaining Phase 5 tests. First, a look at how the existing catalog tests mock the TCG API:
+
+**Claude** (between tool calls):
+
+Now the remaining production change: My Collection shows each entry's **saved** price and links to card detail, with no provider calls.
+
+**Claude** (between tool calls):
+
+Now the remaining tests. First the provider-level ones in `catalog/tests.py`:
+
+**Claude** (between tool calls):
+
+Now the view-level tests in `collection/tests.py`:
+
+**Claude** (between tool calls):
+
+That `stopall()` shortcut in the live-card test is fragile, so I'll make it a plain test case instead.
+
+**Claude** (between tool calls):
+
+All 110 tests pass (the file changes noted above are from `ruff format`). Now the five checks:
+
+**Claude** (between tool calls):
+
+All five checks pass. A quick look at the CSS classes the new markup uses, and at the working tree:
+
+**Claude:**
+
+Phase 5 is built and all five checks pass. I haven't marked it complete, committed or pushed anything.
+
+**Behaviour 3 is GREEN.**
+- A failed refresh records only the attempt time. The last known price, its date and the last successful check stay as they were, and the page shows "The price couldn't be refreshed just now…".
+- For 15 minutes after a failure the page makes no new call and keeps showing the notice. After that, a successful retry updates the price and the notice goes away.
+- One mechanical fix to the approved test: Django renders the apostrophe in "couldn't" as `&#x27;`, so the test now escapes the notice text before matching it. What it checks didn't change.
+
+**Other Phase 5 work:**
+- **My Collection** shows each entry's saved price, or the right no-price message, and a "View card details" link. It reads saved data only and never calls a provider.
+- **18 new tests**, with every HTTP call mocked:
+  - a failed first check, which also waits 15 minutes
+  - HTTP 429, 500 and network errors, where the page still shows the last price
+  - a null `market_price`, which never falls back to the $30,000 `low_price`
+  - confirming a graded TCG API copy, which saves only an Ungraded estimate
+  - graded entries never calling a provider
+  - demo labels staying after a refresh
+  - the `failing` stub on a demo card, with no network call
+  - a live card with demo pricing, which keeps its price and records no attempt
+  - owner-only detail pages
+  - My Collection never calling a provider
+  - provider selection and price and date parsing
+
+**The five checks:** `check` found no issues, `makemigrations --check` found no changes, **110 tests pass**, `ruff check` passed, and `ruff format --check` passed.
+
+## Browser verification (demo mode)
+
+**Setup:** run `uv run python manage.py migrate` (there's a new `PriceEstimate` table), then `uv run python manage.py runserver`. Your `.env` needs `CATALOG_PROVIDER=demo` and either `PRICING_PROVIDER=demo` or no `PRICING_PROVIDER` line.
+
+1. **A priced card:** add **Captain Redbeard** (OP99-001) as Ungraded, then open **View card details**. Check for **$1.25**, "Pricing data via demo prices, as of 2026-12-01" and "Demo price: sample data, not market value." My Collection should show the same price.
+2. **An unpriced card:** add **Navigator Mira** (OP99-002) and open its details. Check for "No price estimate available".
+3. **A graded copy:** add **Captain Redbeard** again as **PSA 10**. Its detail page and its My Collection entry should show "No graded estimate available" and never $1.25. The Ungraded entry still shows $1.25.
+4. **Owner only:** copy a card-detail URL, sign in as a second user and open it. You should get a not-found page. Signed out, it should send you to sign-in.
+5. **A failed refresh.** New prices were just checked, so they aren't due for 24 hours.
+   - Make them due by marking every saved price as checked 2 days ago:
+     ```
+     uv run python manage.py shell -c "from catalog.models import PriceEstimate; from django.utils import timezone; from datetime import timedelta; t = timezone.now() - timedelta(days=2); print(PriceEstimate.objects.update(last_success_at=t, last_attempt_at=t))"
+     ```
+   - Set `PRICING_PROVIDER=failing` in `.env` and restart the server. This is a local stub that makes no network call and needs no key.
+   - Open Captain Redbeard's (Ungraded) detail page. Check that **$1.25** and "as of 2026-12-01" are still shown, with the notice "The price couldn't be refreshed just now…". Navigator Mira shows "No price estimate available" with the same notice.
+   - Check that My Collection still loads with the saved prices and dates.
+6. **Retry after the wait.**
+   - Set `PRICING_PROVIDER=demo` and restart. Reopen the card within 15 minutes: the notice is still there, and no retry happens yet.
+   - Then either wait 15 minutes, or rerun the shell command from step 5 to skip the wait. Reopen the card: the notice is gone and $1.25 shows normally.
+
+Tell me how each step goes. Once you approve, I'll write `docs/verification/phase-05.md`, update the plan, the handoff notes and `PROMPTS.md`, and then ask before committing and pushing.
+
+**7. User:**
+
+> Phase 5 looks good in my browser checks. Record my overall approval in docs/verification/phase-05.md and include the automated results. Mark Phase 5 complete in the plan, update README.md and PROMPTS.md, and point HANDOFF.md to Phase 6. Make sure .env stays out of the commit and check the staged changes for secrets. Then commit and push Phase 5, and stop there.
+
+**Claude** (between tool calls):
+
+I'll start by reading the Phase 4 notes, the README and the top and end of `PROMPTS.md` to match their formats.
+
+**Claude** (between tool calls):
+
+`PROMPTS.md` already has an uncommitted addition: the Phase 4 report appended after that commit and left for Phase 5. I'll look at the Phase 4 entry's full format before adding the new entry above it.
+
+**Claude** (between tool calls):
+
+Now the verification notes:
+
+**Claude** (between tool calls):
+
+The plan's URL list already includes `/collection/<pk>/`, so I'll remove the line I just duplicated:
+
+**Claude** (between tool calls):
+
+Now the README:
+
+**Claude** (between tool calls):
+
+Now `HANDOFF.md`, rewritten for Phase 6:
+
+**Claude** (between tool calls):
+
+Now the `PROMPTS.md` entry, placed at the top as the newest, above the Phase 4 entry:
+
+### Summary
+- **Outcome:**
+  - **Phase 5 built and verified** by the user in the browser in demo mode ("Phase 5 looks good in my browser checks."). All five checks pass with 110 tests (89 before the phase: 3 TDD tests and 18 ordinary tests added).
+  - **`PriceEstimate`** (one row per variant and grade) and **`catalog/pricing.py`**: demo, TCG API and `failing` pricing providers chosen with the new `PRICING_PROVIDER` setting; `refresh_if_due()` for card detail; `attach_saved_estimates()` for My Collection.
+  - **Confirm saves the catalog's `market_price` only as the Ungraded estimate.** Graded entries never borrow it and never call a provider.
+  - **Refresh rules:** an Ungraded price is refreshed when it has no successful check in 24 hours; a successful "no price" answer counts as a check. A failed refresh records only the attempt, keeps the last price and its date, shows a notice, and waits 15 minutes.
+  - **New URL `/collection/<pk>/`** (owner-only card detail), and saved prices plus a detail link on My Collection.
+  - **Docs:** `docs/verification/phase-05.md`, the plan (Phase 5 complete), the README (pricing settings, the failed-refresh demo check, new known limitations), `.env.example` and `HANDOFF.md` (now for Phase 6).
+  - **Also committed:** the Phase 4 entry's final report, appended after the Phase 4 commit and left unstaged until now.
+- **Deviations:**
+  - **"Missing" in the plan's refresh rule** was read as "no successful check in 24 hours". Claude proposed it and the user confirmed it, adding that a successful "no price" answer counts as a check.
+  - **The user asked for a way to simulate a failed refresh on a demo card** without the live API or a key, which became `PRICING_PROVIDER=failing`.
+  - **The user changed test 1 before its fix:** check the estimates right after the PSA 10 confirm and again after the Ungraded confirm. The RED was rerun and approved.
+- **Sideways:**
+  - **Behaviour 3's first test draft subclassed the timing tests** and blanked the inherited test, and included a second test. Before running it, Claude moved both classes onto a shared base class and moved the second case to an ordinary test after GREEN, and said so at the pause.
+  - **Behaviour 3's fix first failed on HTML escaping** (`couldn't` renders as `couldn&#x27;t`), not on behaviour. The test was repaired with `escape(...)`, without changing what it asserts.
+  - **A live-card test used `mock.patch.stopall()`** to drop the shared fake. Claude replaced it with a plain test case before running it, because stopping a patch twice is fragile.
+  - **A duplicate `/collection/<pk>/` line was added to the plan's URL list** and removed straight away; the URL was already there.
+  - **The failed-refresh browser check needs a shell command** to make saved prices due, because new prices aren't due for 24 hours. It is documented in the README.
+
 ## 2026-12-06 — /implement Phase 4: remove copies and the shared free-copy check
 
 ### Transcript
@@ -35,7 +417,8 @@ Each entry has this shape:
 - **User messages:** copied word for word. Message 1 was pasted in. Messages 2 to 6 appear as typed.
 - **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
 - **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. Before the session, the user switched the model to Opus 5.5 with `/model`.
-- **Not included:** Claude's last reply, the report after committing and pushing, because it was written after this entry was committed.
+- **Added after the commit:** Claude's final report and the progress lines before it, appended at the user's request after the Phase 4 commit (`2aea76e`) and left unstaged for Phase 5.
+- **Not included:** that request itself ("Append your final Phase 4 report to the existing Phase 4 entry in PROMPTS.md…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 4 makes no provider calls.
 
 **1. User** (pasted):
@@ -292,6 +675,33 @@ Now HANDOFF.md, rewritten for Phase 5:
 **Claude** (between tool calls):
 
 Now the PROMPTS.md entry, placed at the top as the newest:
+
+**Claude** (between tool calls):
+
+Now a final check run, a secret scan of the changes, then the commit:
+
+**Claude** (between tool calls):
+
+The secret scan found nothing in the staged changes. Committing and pushing:
+
+**Claude:**
+
+Phase 4 is complete, committed as `2aea76e`, and pushed to `origin/main`. I've stopped before Phase 5.
+
+**What I updated:**
+- **`docs/verification/phase-04.md`:** what was built, the three TDD cycles (each failing test and its fix), the ordinary tests, the five checks (89 tests), and your browser results, quoted from your report.
+- **Plan:** Phase 4 is marked complete, the next phase is Phase 5, and the new `/collection/<pk>/remove/` URL is added to the URL list.
+  - The optional grading browser step is left unticked, with a note that you didn't report it separately. It only uses the remove and add steps you did verify.
+- **README:** the status now says Phases 1 to 4 are complete and describes removing copies. It links the Phase 4 notes. A new known limitation says a grade can't be edited in place, only by removing a copy and adding it again.
+- **HANDOFF.md:** rewritten for Phase 5. It covers the Phase 4 additions, the price rules to follow, the card detail page needing the same owner-only access, and your TDD pause rule.
+- **PROMPTS.md:** a new entry at the top with this session's messages and replies word for word, plus a summary. It doesn't include this final reply, because the entry was committed before I wrote it.
+
+**Before committing:**
+- I reran all five checks, and they passed.
+- I staged only the 13 Phase 4 files.
+- I scanned the staged changes for keys and secrets and found none.
+
+The working tree is clean and matches `origin/main`.
 
 ### Summary
 - **Outcome:**
