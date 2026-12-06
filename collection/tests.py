@@ -2,6 +2,7 @@ import base64
 import datetime
 import io
 import logging
+import re
 import struct
 import time
 import urllib.error
@@ -366,7 +367,7 @@ class ConfirmStepTests(TestCase):
         )
         self.assertContains(response, "Added Captain Redbeard (Ungraded). You now have 1.")
         self.assertContains(response, "Captain Redbeard")
-        self.assertContains(response, "<strong>Quantity:</strong> 1", html=True)
+        self.assertContains(response, '<p class="poster-quantity">Quantity: 1</p>', html=True)
 
     def test_a_card_with_no_price_can_be_saved(self):
         token = select_token(self.client, "OP99-002", "Navigator Mira")
@@ -1483,8 +1484,325 @@ class MyCollectionSavedPricesTests(PricingDetailTestCase):
         page = self.client.get(reverse("collection:index"))
 
         self.assertEqual(self.fake.calls, [])
-        self.assertContains(page, "$4.20", count=1)
+        # Once on the tiles: the CGC 9 entry never borrows it. (The total also shows $4.20.)
+        self.assertContains(page, "<strong>Price estimate:</strong> $4.20", count=1)
         self.assertContains(page, "Pricing data via TCG API, as of 2026-11-01")
         self.assertContains(page, "No price estimate available", count=1)
         self.assertContains(page, "No graded estimate available", count=1)
         self.assertContains(page, f'href="{reverse("collection:detail", args=[priced.pk])}"')
+
+
+class TotalTestCase(TestCase):
+    """Helpers for building priced collections for `nami`."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(self.owner)
+
+    def variant(self, provider_id, name, *, is_demo=False):
+        return make_variant(
+            provider="demo" if is_demo else "tcgapi",
+            provider_id=provider_id,
+            name=name,
+            number=f"OP98-{provider_id[-3:]}",
+            is_demo=is_demo,
+        )
+
+    def price(self, variant, price, as_of, *, company=UNGRADED, grade="", is_demo=False):
+        PriceEstimate.objects.create(
+            variant=variant,
+            grading_company=company,
+            grade=grade,
+            price=price,
+            as_of=as_of,
+            source="demo" if is_demo else "tcgapi",
+            is_demo=is_demo,
+        )
+
+    def entry(self, variant, quantity, *, company=UNGRADED, grade="", owner=None):
+        return CollectionEntry.objects.create(
+            owner=owner or self.owner,
+            variant=variant,
+            grading_company=company,
+            grade=grade,
+            quantity=quantity,
+        )
+
+
+class PartialTotalTests(TotalTestCase):
+    """Phase 6, TDD behavior 1: the partial collection total."""
+
+    def test_total_uses_exact_grade_estimates_counts_coverage_and_shows_date_range(self):
+        alpha = self.variant("tcg-001", "Alpha")
+        bravo = self.variant("tcg-002", "Bravo")
+        charlie = self.variant("tcg-003", "Charlie")
+        demo = self.variant("demo-004", "Demo Dan", is_demo=True)
+
+        self.price(alpha, Decimal("2.50"), datetime.date(2026, 11, 20))
+        self.price(bravo, Decimal("40.00"), datetime.date(2026, 12, 2), company="PSA", grade="10")
+        self.price(charlie, None, None)  # checked, but no price
+        self.price(demo, Decimal("18.40"), datetime.date(2026, 10, 1), is_demo=True)
+
+        self.entry(alpha, 3)  # 3 × $2.50 = $7.50
+        self.entry(bravo, 1, company="PSA", grade="10")  # 1 × $40.00 = $40.00
+        self.entry(alpha, 2, company="CGC", grade="9")  # no CGC 9 estimate: left out
+        self.entry(charlie, 1)  # no price: left out
+        self.entry(demo, 2)  # demo price: never in the real total
+        # Another collector's copies never count.
+        other = User.objects.create_user(username="usopp", password="x")
+        self.entry(bravo, 5, company="PSA", grade="10", owner=other)
+
+        # The total covers the whole collection, so search and sort don't change it.
+        for params in [{}, {"q": "alpha", "sort": "price_high"}, {"sort": "name_za"}]:
+            with self.subTest(params=params):
+                page = self.client.get(reverse("collection:index"), params)
+                self.assertContains(
+                    page, "Estimated collection value: $47.50 based on 4 of 9 copies"
+                )
+                self.assertContains(page, "Price dates: 2026-11-20 to 2026-12-02")
+                # $84.30 would mean the demo copies were counted.
+                self.assertNotContains(page, "$84.30")
+
+
+def shown_names(page):
+    """The card names on My Collection, in the order they are shown."""
+    return re.findall(r'class="card-name">([^<]+)<', page.content.decode())
+
+
+class FiveEntryCollectionTestCase(TestCase):
+    """Five live entries for `nami`, one copy each, added in this order:
+    Cheap Cora $1.00, Unpriced Uma (no price), Pricey Pell $9.00,
+    Graded Gus PSA 9 (only an Ungraded $50.00, so unpriced), Middle Mo $5.00."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(self.owner)
+
+        def add(provider_id, name, number, price, *, company=UNGRADED, grade=""):
+            variant = make_variant(
+                provider="tcgapi", provider_id=provider_id, name=name, number=number, is_demo=False
+            )
+            if price is not None:
+                PriceEstimate.objects.create(variant=variant, price=Decimal(price), source="tcgapi")
+            CollectionEntry.objects.create(
+                owner=self.owner, variant=variant, grading_company=company, grade=grade, quantity=1
+            )
+
+        add("t1", "Cheap Cora", "OP97-001", "1.00")
+        add("t2", "Unpriced Uma", "OP97-004", None)
+        add("t3", "Pricey Pell", "OP97-002", "9.00")
+        # Graded with only an Ungraded $50.00 estimate: unpriced at its own grade.
+        add("t4", "Graded Gus", "OP97-005", "50.00", company="PSA", grade="9")
+        add("t5", "Middle Mo", "ST97-003", "5.00")
+
+    def get(self, **params):
+        return self.client.get(reverse("collection:index"), params)
+
+
+class PriceSortWithSearchTests(FiveEntryCollectionTestCase):
+    """Phase 6, TDD behavior 2: price sorts keep unpriced entries last, and combine with search."""
+
+    def test_price_sorts_put_unpriced_last_and_keep_the_search(self):
+        # Unpriced entries go last in both directions, A–Z among themselves.
+        self.assertEqual(
+            shown_names(self.get(sort="price_high")),
+            ["Pricey Pell", "Middle Mo", "Cheap Cora", "Graded Gus", "Unpriced Uma"],
+        )
+        self.assertEqual(
+            shown_names(self.get(sort="price_low")),
+            ["Cheap Cora", "Middle Mo", "Pricey Pell", "Graded Gus", "Unpriced Uma"],
+        )
+
+        # Search by number, then sort: the filter stays, and the form keeps both choices.
+        page = self.get(q="op97", sort="price_low")
+        self.assertEqual(
+            shown_names(page), ["Cheap Cora", "Pricey Pell", "Graded Gus", "Unpriced Uma"]
+        )
+        self.assertContains(page, 'name="q" value="op97"')
+        self.assertContains(page, '<option value="price_low" selected>')
+
+        # Search by name, case-insensitive.
+        self.assertEqual(shown_names(self.get(q="PELL", sort="price_high")), ["Pricey Pell"])
+
+
+def wear_by_entry(page):
+    """Each poster's wear styles, keyed by entry pk: every style attribute in its tile."""
+    tiles = re.findall(
+        r'<li class="poster-wrap" id="entry-(\d+)"(.*?)</li>', page.content.decode(), re.S
+    )
+    return {int(pk): tuple(re.findall(r'style="([^"]*)"', tile)) for pk, tile in tiles}
+
+
+class PosterWearTests(FiveEntryCollectionTestCase):
+    """Phase 6, TDD behavior 3: each poster's wear follows its entry around the grid."""
+
+    def test_wear_stays_with_each_entry_across_search_sort_and_new_cards(self):
+        default = wear_by_entry(self.get())
+        self.assertEqual(len(default), 5)
+        # Every poster has a worn edge, and no two posters wear the same way.
+        for wear in default.values():
+            self.assertRegex(wear[0], r"^--edge: \S")
+        self.assertEqual(len(set(default.values())), 5)
+
+        # Sorting and searching move posters around, but each keeps its wear.
+        for params in [
+            {"sort": "price_high"},
+            {"sort": "name_za"},
+            {"sort": "oldest"},
+            {"q": "op97", "sort": "price_low"},
+        ]:
+            with self.subTest(params=params):
+                shown = wear_by_entry(self.get(**params))
+                self.assertTrue(shown)
+                for pk, wear in shown.items():
+                    self.assertEqual(wear, default[pk])
+
+        # Adding a card doesn't change the wear of the posters already there.
+        newcomer = make_variant(
+            provider="tcgapi", provider_id="t6", name="Aaron Newcomer", number="OP97-006"
+        )
+        CollectionEntry.objects.create(owner=self.owner, variant=newcomer, quantity=1)
+        after = wear_by_entry(self.get())
+        self.assertEqual({pk: after[pk] for pk in default}, default)
+
+
+class OtherSortsAndSearchTests(FiveEntryCollectionTestCase):
+    def test_each_remaining_sort_option_and_the_default(self):
+        newest = ["Middle Mo", "Graded Gus", "Pricey Pell", "Unpriced Uma", "Cheap Cora"]
+        name_az = ["Cheap Cora", "Graded Gus", "Middle Mo", "Pricey Pell", "Unpriced Uma"]
+        cases = {
+            "": newest,  # Newest added is the default
+            "newest": newest,
+            "oldest": list(reversed(newest)),
+            "name_az": name_az,
+            "name_za": list(reversed(name_az)),
+            "nonsense": newest,  # an unknown sort falls back to the default
+        }
+        for sort, expected in cases.items():
+            with self.subTest(sort=sort):
+                page = self.get(sort=sort)
+                self.assertEqual(shown_names(page), expected)
+        self.assertContains(self.get(sort="nonsense"), '<option value="newest" selected>')
+
+    def test_search_by_number_and_a_search_with_no_matches(self):
+        page = self.get(q="st97-003")
+        self.assertEqual(shown_names(page), ["Middle Mo"])
+        self.assertContains(page, "Showing 1 of 5 entries")
+
+        page = self.get(q="zzz", sort="name_az")
+        self.assertEqual(shown_names(page), [])
+        self.assertContains(page, "No cards in your collection match “zzz”.")
+        self.assertContains(page, 'href="/collection/?sort=name_az"')
+        # The total and the controls still show, because the collection isn't empty.
+        self.assertContains(page, "Estimated collection value: $15.00 based on 3 of 5 copies")
+        self.assertContains(page, 'name="q" value="zzz"')
+
+    def test_search_text_is_escaped_and_never_shows_other_collectors_cards(self):
+        other = User.objects.create_user(username="usopp", password="x")
+        variant = make_variant(provider="tcgapi", provider_id="o1", name="Cheap Cousin")
+        CollectionEntry.objects.create(owner=other, variant=variant, quantity=1)
+
+        self.assertEqual(shown_names(self.get(q="cheap")), ["Cheap Cora"])
+        page = self.get(q="<b>x</b>")
+        self.assertNotContains(page, "<b>x</b>")
+        self.assertContains(page, escape("<b>x</b>"))
+
+
+class PosterTileTests(TestCase):
+    def test_tile_shows_printing_grade_quantity_and_availability_in_words(self):
+        owner = User.objects.create_user(username="nami", password="x")
+        self.client.force_login(owner)
+        variant = make_variant(
+            provider="tcgapi",
+            provider_id="p1",
+            name="Captain Redbeard (Parallel)",
+            set_name="Sea of Lanterns",
+            rarity="SR",
+            finish="Foil",
+            is_demo=False,
+        )
+        CollectionEntry.objects.create(
+            owner=owner, variant=variant, grading_company="PSA", grade="9.5", quantity=3
+        )
+
+        page = self.client.get(reverse("collection:index"))
+
+        self.assertEqual(shown_names(page), ["Captain Redbeard (Parallel)"])
+        self.assertContains(page, '<p class="poster-number">OP99-001</p>', html=True)
+        self.assertContains(page, "Sea of Lanterns · SR · Foil")
+        self.assertContains(page, '<p class="poster-grade">Grade: PSA 9.5</p>', html=True)
+        self.assertContains(page, '<p class="poster-quantity">Quantity: 3</p>', html=True)
+        # No trades yet (Phase 9), so every copy is free. Statuses are words, not colours.
+        self.assertContains(page, '<span class="badge">0 reserved</span>', html=True)
+        self.assertContains(page, '<span class="badge">3 available</span>', html=True)
+        self.assertContains(page, "No graded estimate available")
+        self.assertContains(page, 'aria-label="Card image not shown"')
+
+
+class TotalWordingTests(TotalTestCase):
+    def assertTotal(self, page, real, demo=None):
+        self.assertContains(page, real)
+        if demo is None:
+            self.assertNotContains(page, "Demo estimate")
+        else:
+            self.assertContains(page, demo)
+
+    def test_one_price_date_when_every_price_shares_it(self):
+        card = self.variant("tcg-001", "Alpha")
+        self.price(card, Decimal("1234.50"), datetime.date(2026, 12, 1))
+        self.entry(card, 2)
+        page = self.client.get(reverse("collection:index"))
+        self.assertTotal(page, "Estimated collection value: $2,469.00 based on 2 of 2 copies")
+        self.assertContains(page, "Price date: 2026-12-01")
+        self.assertNotContains(page, "Price dates:")
+
+    def test_no_estimate_available_when_no_copy_has_a_price(self):
+        card = self.variant("tcg-001", "Alpha")
+        self.price(card, None, None)
+        self.entry(card, 1)
+        self.entry(card, 1, company="BGS", grade="8")
+        page = self.client.get(reverse("collection:index"))
+        self.assertTotal(page, "Estimated collection value: No estimate available")
+        self.assertNotContains(page, "$0.00")
+
+    def test_demo_prices_get_their_own_labelled_total(self):
+        demo = self.variant("demo-001", "Demo Dan", is_demo=True)
+        self.price(demo, Decimal("18.40"), datetime.date(2026, 12, 1), is_demo=True)
+        self.entry(demo, 2)
+
+        # Demo only: no real estimate, and the demo total carries its label.
+        page = self.client.get(reverse("collection:index"))
+        self.assertTotal(
+            page,
+            "Estimated collection value: No estimate available",
+            "Demo estimate (sample data, not market value): $36.80 based on 2 of 2 copies",
+        )
+
+        # Mixed: the real total and the demo total stay separate.
+        real = self.variant("tcg-002", "Real Rita")
+        self.price(real, Decimal("3.00"), datetime.date(2026, 11, 30))
+        self.entry(real, 1)
+        page = self.client.get(reverse("collection:index"))
+        self.assertTotal(
+            page,
+            "Estimated collection value: $3.00 based on 1 of 3 copies",
+            "Demo estimate (sample data, not market value): $36.80 based on 2 of 3 copies",
+        )
+        self.assertContains(page, "Price date: 2026-11-30")
+        self.assertContains(page, "Price date: 2026-12-01")
+        self.assertNotContains(page, "$39.80")
+
+
+class MyCollectionNeverCallsProvidersTests(PricingDetailTestCase):
+    def test_search_and_sort_read_saved_prices_only(self):
+        self.entry_with(
+            "old", price=Decimal("1.00"), checked_ago=datetime.timedelta(days=30)
+        )  # long due for a refresh, which only card detail may do
+        self.entry_with("unchecked")
+        with mock.patch("catalog.providers.urllib.request.urlopen") as urlopen:
+            for params in [{}, {"sort": "price_high"}, {"q": "old", "sort": "name_za"}]:
+                self.assertEqual(
+                    self.client.get(reverse("collection:index"), params).status_code, 200
+                )
+        self.assertEqual(self.fake.calls, [])
+        urlopen.assert_not_called()

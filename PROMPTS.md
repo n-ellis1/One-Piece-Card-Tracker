@@ -28,6 +28,414 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 6: Wanted Poster My Collection, search and sort, and the partial total
+
+### Transcript
+
+- **User messages:** copied word for word. Message 1 was pasted in. Messages 2 to 6 appear as typed.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
+- **Not included:** Claude's progress lines after this entry was written (staging, the secret scan and the commit) and Claude's final report after pushing, because they came after this entry was committed.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Every provider call in Phase 6 was mocked or never made: My Collection reads saved prices only. No live TCG API or Grok call was made. Claude's headless render used a scratch database in its temporary folder, not the user's `db.sqlite3`.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 6
+>
+> Read HANDOFF.md and pick up with the Wanted Poster layout we approved.
+> I want to search My Collection by name or card number and sort the
+> results without losing the search. Keep unpriced cards at the end of
+> both price sorts, and make sure each poster’s wear follows the card
+> when I search or sort.
+>
+> Show the estimated value above the grid, including how many copies it
+> covers and the price date range. Use saved estimates for the exact
+> printing and grade, and keep demo values labeled and separate from
+> real totals. My Collection should still load without provider calls.
+>
+> Stick to Phase 6. Pause after each expected TDD failure so I can review
+> it before you write the fix. Run the five checks and tell me what to
+> try in the browser. Wait for my approval before marking the phase
+> complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll start by reading the handoff note, the session log, and the current collection code.
+
+**Claude** (between tool calls):
+
+Now the codebase: collection app, pricing, and the prototype.
+
+**Claude** (between tool calls):
+
+Now the prototype's Wanted Poster pieces and the existing collection tests.
+
+**Claude:**
+
+I've read the handoff, PRD, plan, the Phase 5 code, and the prototype's wear generator. Here's how I plan to build Phase 6, followed by the TDD behaviours for your approval.
+
+**Approach (defaults I'll use unless you say otherwise):**
+- **Search and sort run on the server** through one GET form (`?q=…&sort=…`). Changing the sort keeps the search, and the URL can be bookmarked. Sorting happens after `attach_saved_estimates()`, so My Collection still reads saved prices only and never calls a provider. An unknown `sort` value falls back to Newest added.
+- **The total covers your whole collection, not just the search results.** It stays above the grid either way, so its "N of M copies" doesn't change while you search.
+- **Demo values get their own labelled line.** "Estimated collection value" counts only real (non-demo) estimates. If any copies have demo prices, a separate "Demo estimate (sample data, not market value)" line shows their total and coverage. With only demo cards, the real line says "No estimate available".
+- **Wear comes from the entry's pk.** I'll port the prototype's generator to Python: the wavy outline with nicks and tears, the inset rim, the crease, the stains, the mottling and the occasional corner curl. Each poster's wear depends only on its own entry. Search and sort can't change it, and no JavaScript is involved.
+- **The reserved and available badges** come from `free_copies(entry)`, so they show "0 reserved" and "N available" until Phase 9.
+
+**TDD behaviours (at most three):**
+
+1. **The partial total.** Each copy is multiplied by the estimate for its exact grade. Unpriced copies and graded copies with only an Ungraded estimate are left out. The total gives the correct "based on N of M copies" and the price date range. This is the core money rule, and a test can describe it exactly.
+2. **Price sorts combined with search.** Price high to low and low to high both put unpriced entries last, and the search filter still applies when the sort changes. This is the UI recheck carried over from the prototype, and it's easy to get wrong with `None` prices.
+3. **Wear follows the entry.** The same entry renders the same wear in the newest-first view, a price sort and a search, and two entries get different wear. It's a stated requirement, and the page's output shows it directly.
+
+Everything else gets normal tests after the code: demo separation and labels, "No estimate available", each remaining sort option, name and number search, the badges, and "no provider calls".
+
+Following your rule, I'll stop at each RED for your review before writing the fix. Do you approve these three behaviours?
+
+**2. User:**
+
+> Yep, go ahead with all three. Keep the total the same when I search or sort, and make sure demo prices never count toward the real total. The poster wear should stay with each card when it moves around the grid. Start with the partial-total test, show me the expected failure, and wait for my approval before writing the fix.
+
+**Claude** (between tool calls):
+
+I'll write the partial-total test first. The page renders today without a total, so this test should fail on its first assertion and needs no new scaffolding.
+
+**Claude:**
+
+The partial-total test is RED: it fails on an assertion, as expected, and I've stopped before writing the fix.
+
+**The test** is `collection/tests.py`, `PartialTotalTests.test_total_uses_exact_grade_estimates_counts_coverage_and_shows_date_range`. It sets up this collection for `nami`:
+
+| Entry | Copies | Saved estimate | Counts toward the real total? |
+|---|---|---|---|
+| Alpha, Ungraded | 3 | $2.50 Ungraded, as of 2026-11-20 | Yes: $7.50 |
+| Bravo, PSA 10 | 1 | $40.00 PSA 10, as of 2026-12-02 | Yes: $40.00 |
+| Alpha, CGC 9 | 2 | Only the Ungraded $2.50 exists | No, because there's no CGC 9 estimate |
+| Charlie, Ungraded | 1 | Checked, but no price | No |
+| Demo Dan, Ungraded | 2 | $18.40 **demo**, as of 2026-10-01 | No, because demo prices never count |
+| Bravo PSA 10, owned by `usopp` | 5 | the same $40.00 | No, because it's another collector's |
+
+It loads My Collection three times: with no parameters, with `?q=alpha&sort=price_high`, and with `?sort=name_za`. Each time it expects:
+- `Estimated collection value: $47.50 based on 4 of 9 copies`
+- `Price dates: 2026-11-20 to 2026-12-02`
+- no `$84.30` anywhere, because that amount would mean the demo copies had been counted
+
+**Why it fails:** all 3 subtests fail on the first `assertContains`, which can't find "Estimated collection value: $47.50 based on 4 of 9 copies". My Collection doesn't have a total yet. Nothing errored, so no scaffolding was missing.
+
+**What passing will prove:**
+- The total multiplies each copy by the estimate for its exact printing and grade.
+- A graded entry never borrows the Ungraded price.
+- Unpriced copies, demo-priced copies and other collectors' copies are left out of the real total, while M still counts all 9 of your copies.
+- The date range comes only from the prices that were used. The demo price's 2026-10-01 doesn't widen it.
+- Search and sort don't change the total.
+
+**Wording choices to check before the fix:**
+- "Price dates: 2026-11-20 to 2026-12-02". When every price shares one date, I'd show a single date.
+- The demo line and "No estimate available" will get their own ordinary tests after GREEN.
+
+Do you approve this test, or do you want to change it first?
+
+**3. User:**
+
+> Yep, write the fix. Keep the total based on my whole collection even when I search or sort. Show one price date when they all match, and a range when they differ. Rerun this test and the existing suite, then pause at the expected RED for price sorting with search.
+
+**Claude** (between tool calls):
+
+Writing the fix: a small totals module, computed from the whole collection in the view, then shown above the entries.
+
+**Claude** (between tool calls):
+
+Now the total in the template, as an include so the grid template stays readable:
+
+**Claude** (between tool calls):
+
+The partial-total test passes. One Phase 5 test failed only because the total also prints "$4.20". I'll narrow its check to the tile's price markup. It still asserts that the price shows once on the tiles, so the CGC 9 entry doesn't borrow it.
+
+**Claude** (between tool calls):
+
+The suite is GREEN: 111 tests pass, including the new partial-total test.
+
+**What made it pass:**
+- `collection/totals.py` adds `collection_totals(entries)`. For each entry it adds `price × quantity` only when the attached estimate has a price and matches the requested kind (real or demo). It counts covered copies, collects the as-of dates, and sets M to every copy in the collection.
+- The view computes the total from your whole owner-scoped collection before any search or sort.
+- `includes/total.html` renders the total. It shows "Price date: …" when every date matches, "Price dates: … to …" when they differ, and "No estimate available" when nothing is priced.
+
+I believe this implements the behaviour rather than just satisfying the test: nothing is hard-coded, and the demo total is computed separately. Its labelled line and the "No estimate available" case still need the ordinary tests planned after the TDD cycles.
+
+I made one mechanical repair to an existing test. The Phase 5 test `MyCollectionSavedPricesTests` counted `$4.20` once, but the total now prints it too. It now counts `<strong>Price estimate:</strong> $4.20` once, and still asserts that the CGC 9 tile doesn't borrow the Ungraded price.
+
+Now the second behaviour:
+
+**Claude** (between tool calls):
+
+That base-class shortcut is needless. I'll use `TestCase` directly and add the `re` import.
+
+**Claude:**
+
+The price-sort test is RED: it fails on an assertion, as expected, and I've stopped before writing the fix.
+
+**The test** is `collection/tests.py`, `PriceSortWithSearchTests.test_price_sorts_put_unpriced_last_and_keep_the_search`. It sets up five Ungraded-or-graded entries for `nami`, one copy each, added in this order:
+
+| Name | Number | Price at its own grade |
+|---|---|---|
+| Cheap Cora | OP97-001 | $1.00 |
+| Unpriced Uma | OP97-004 | none |
+| Pricey Pell | OP97-002 | $9.00 |
+| Graded Gus (PSA 9) | OP97-005 | none. It has only an Ungraded $50.00, which it must not borrow. |
+| Middle Mo | ST97-003 | $5.00 |
+
+It then expects:
+- **`?sort=price_high`:** Pricey Pell, Middle Mo, Cheap Cora, then Graded Gus and Unpriced Uma.
+- **`?sort=price_low`:** Cheap Cora, Middle Mo, Pricey Pell, then Graded Gus and Unpriced Uma.
+- **`?q=op97&sort=price_low`** (number search plus sort): Cheap Cora, Pricey Pell, Graded Gus, Unpriced Uma. Middle Mo is filtered out. The page keeps `name="q" value="op97"` and `<option value="price_low" selected>`, so changing the sort doesn't lose the search.
+- **`?q=PELL&sort=price_high`** (a case-insensitive name search): only Pricey Pell.
+
+**Why it fails:** the first `assertEqual` got `['Middle Mo', 'Graded Gus', 'Pricey Pell', 'Unpriced Uma', 'Cheap Cora']`. That's newest-first order, because the view ignores `sort` and `q` for now. There were no errors, only the assertion failure.
+
+**What passing will prove:**
+- Both price sorts order by the exact-grade price, and unpriced entries go last in both directions. Graded Gus being last shows that a graded entry isn't sorted by the Ungraded price.
+- Search filters by name or number, ignoring case, and stays applied when the sort changes.
+- The search box and sort menu keep your choices.
+
+**A detail to check before the fix:** unpriced entries are ordered A–Z by name among themselves in both price sorts, which makes the order predictable. Tied prices will break the same way, by name.
+
+The test reads names from the `card-name` class in the HTML, so the poster tiles will keep that class.
+
+Do you approve this test, or do you want to change it first?
+
+**4. User:**
+
+> Yep, write the fix. Keep unpriced cards last in both price sorts, break ties by name, and keep the search and sort selections in the form. Use saved estimates for the exact printing and grade. Rerun the test and the full suite, then pause at the expected RED for the poster wear test.
+
+**Claude** (between tool calls):
+
+Writing the fix: a small browse module for search and sort, used by the view, plus the controls form above the list.
+
+**Claude** (between tool calls):
+
+The price-sort test is GREEN, and the full suite passes (112 tests).
+
+**What made it pass:**
+- `collection/browse.py` adds:
+  - `search_entries()`, which keeps entries whose name or number contains the search, ignoring case
+  - `sort_entries()` for the six orders
+  - `clean_sort()`, which turns an unknown value into Newest added
+- Both price sorts use `(no price?, ±price, name A–Z, …)`, so unpriced entries go last and ties break by name. The price is the attached exact-grade estimate, so Graded Gus counts as unpriced.
+- The view searches and sorts the list it shows, but the total is still computed from the whole collection first.
+- One GET form holds both the search box and the sort menu, so each keeps the other's value. A search with no matches says so and offers a "clear the search" link.
+
+I believe this implements the behaviour. The remaining sort options and an unknown sort value get ordinary tests after the TDD cycles.
+
+Now the third behaviour, poster wear. The test needs poster tiles to look at, so I'll build that scaffolding first:
+- the Wanted Poster tile markup
+- a stub `poster_wear()` that returns empty wear, so the test fails on its assertion rather than on missing markup
+
+**Claude** (between tool calls):
+
+That failure comes from the markup change: the old list used `<strong>Quantity:</strong> 1`, and the poster tile now says `Quantity: 1`. This is a mechanical repair. The test still checks that the quantity is 1 after the confirm.
+
+**Claude** (between tool calls):
+
+Now the wear test:
+
+**Claude** (between tool calls):
+
+I've just repeated a Phase 5 mistake: subclassing a test class and blanking the inherited test. Before running anything, I'll move the shared five-entry setup into a base class. I'll also replace the clumsy `strip` check with a clear one.
+
+**Claude:**
+
+The poster-wear test is RED: it fails on an assertion, as expected, and I've stopped before writing the generator.
+
+**Scaffolding built first, so the test fails on wear rather than on missing markup:**
+- `includes/poster.html` is the Wanted Poster tile. It has:
+  - three wear layers, hidden from screen readers and sitting behind the text: a rim, the paper with its mottling, and an optional corner curl
+  - the name, number, printing, grade and quantity
+  - "N reserved" and "N available" badges, both from `free_copies()`
+  - the price, the demo label, the details link and the remove form
+- My Collection now renders these tiles in a `poster-grid` list, with "Showing N of M entries" above it.
+- `collection/wear.py` has a `Wear` dataclass. The stub `poster_wear()` returns empty wear for now.
+- The view attaches `entry.wear`, `entry.free` and `entry.reserved` to each shown entry. There's no CSS for the grid yet. That comes after GREEN.
+
+**Mechanical test repairs:**
+- I moved the five-entry setup into a shared `FiveEntryCollectionTestCase`, so the wear test doesn't inherit and blank the sort test.
+- `ConfirmStepTests.test_confirm_shows_a_success_message` now looks for the tile's `Quantity: 1` instead of the old list's `<strong>Quantity:</strong> 1`. It still asserts a quantity of 1.
+
+**The test** is `PosterWearTests.test_wear_stays_with_each_entry_across_search_sort_and_new_cards`, using the same five entries. `wear_by_entry()` collects every `style="…"` attribute inside each tile, keyed by entry pk. The test then checks that:
+1. In the default view, every poster has a worn edge (`--edge: ` followed by something), and all five wear patterns are different.
+2. With `price_high`, `name_za`, `oldest`, and `q=op97` plus `price_low`, every poster that shows has exactly the wear it had in the default view, even though its position changes.
+3. After a new card is added, the five existing posters keep their wear.
+
+**Why it fails:** `Regex didn't match: '^--edge: \S' not found in '--edge: '`. The stub gives every poster an empty edge. The rest of the suite passes: 112 of 113 tests.
+
+**What passing will prove:** each poster's wear is generated from its own entry, not from its position, the search, the sort or what else is in the collection. Different entries look different, so the wear really follows the card around the grid.
+
+**The planned fix:**
+- Port the prototype's generator to Python, seeded from a CRC32 of the entry's pk. It uses only `random.Random(seed).random()`, whose sequence Python guarantees across versions.
+- One wavy polygon with nicks and tears drives both the rim and the paper, through `clip-path: var(--edge)`. The paper is scaled to 98.8%, which gives the same inset rim as the prototype with one polygon per poster instead of two.
+- The crease, the stains, two mottling layers and a rare corner curl all come from the same seed.
+
+Do you approve this test, or do you want to change it first?
+
+**5. User:**
+
+> Yep, go ahead with the wear generator. Match the approved prototype’s thin rim, small nicks, warm mottling, and subtle curls. Keep the card details easy to read. Rerun the wear test, finish the remaining Phase 6 tests, and run the five checks. Then give me the browser steps and wait for my approval before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+Writing the generator, ported from the prototype's `wearFor`, `outline`, `paperBg` and `mottleHtml`:
+
+**Claude** (between tool calls):
+
+The wear test is GREEN, and the full suite passes (113 tests).
+
+**What made it pass:** `poster_wear()` is a straight port of the prototype's generator, seeded only by a CRC32 of the entry's pk:
+- **The outline:** a wavy polygon with 18–25 nicks and fine tears, clustered unevenly across the edges.
+- **The corner tip:** a 15% chance of a lifted corner, which cuts that corner out of the polygon.
+- **The paper:** a crease that is diagonal, horizontal, vertical or absent, plus two warm stains.
+- **The mottling:** two layers, one amber and one cream, with opposite strengths.
+
+I believe this implements the behaviour. Nothing in the generator can see the grid order, the search or the other entries.
+
+Next, the demo line in the total, then the poster CSS.
+
+**Claude** (between tool calls):
+
+Now the poster CSS. I'll group the wear layers in one wrapper, so its drop shadow comes from the poster's shape and never from the text.
+
+**Claude** (between tool calls):
+
+Now a contrast check on the darkest paper a poster can get. That's the base paper with an amber stain and a brown stain stacked, plus the strongest amber mottling, all at full strength:
+
+**Claude** (between tool calls):
+
+The ink text passes even in this extreme stacked case: 4.76:1 against the 4.5:1 needed. Red-dark doesn't, at 2.81:1. Three things on the poster would use it:
+- the quantity
+- the "View card details" link, through the site-wide link colour
+- the blue focus ring, which comes to roughly 2.6:1 on that paper
+
+I'll keep everything on the paper in ink and give the focus ring an ink colour inside posters:
+
+**Claude** (between tool calls):
+
+Now the remaining ordinary Phase 6 tests:
+
+**Claude** (between tool calls):
+
+That extra comment adds nothing, so I'll take it back out and append the ordinary tests:
+
+**Claude** (between tool calls):
+
+I've repeated the subclassing mistake: `TotalWordingTests(PartialTotalTests)` would rerun the TDD test, and that placeholder method is nonsense. I'll move the helpers into a base class instead.
+
+**Claude** (between tool calls):
+
+All 89 collection tests pass. Now the five checks:
+
+**Claude** (between tool calls):
+
+All five checks pass with 121 tests: 112 from before the phase plus 9 new ones, 3 of them TDD tests.
+
+Before handing over, I'll render the grid once in headless Edge, using a scratch database rather than your `db.sqlite3`, to catch layout problems early.
+
+**Claude** (between tool calls):
+
+The render looks right:
+- **The total:** "$55.30 based on 5 of 13 copies" is correct ($42.10 + 4 × $3.30). The demo line ($21.10, 4 copies) is separate and labelled, and each line has its own date range.
+- **Price high to low** ends with the two unpriced posters.
+- **The grid:** each row's posters share one height, the rims are thin, there's a lifted tip on the Parallel poster, and the wear differs from poster to poster.
+- **Readability:** the text is legible on the mottled paper.
+
+Next I'll draft the verification notes. I'll check the Phase 5 notes for their format first.
+
+**Claude** (between tool calls):
+
+I'll write the Phase 6 notes now, with browser verification marked pending. I'll fill in the result once you've tried the steps.
+
+**Claude** (between tool calls):
+
+I left a sloppy test count in that table. Phase 6 started at 110 tests and added 3 TDD tests and 8 ordinary ones, which makes 121.
+
+**Claude** (between tool calls):
+
+I got that arithmetic wrong. It's 2 × $1.25 + $18.40 + $0.35 = $21.25, covering 4 of 7 copies. I'll also have you start with a fresh account, because your dev database already holds cards from earlier phases.
+
+**Claude** (between tool calls):
+
+The docs are drafted. I'll run the five checks once more on the final tree:
+
+**Claude:**
+
+Phase 6 is built and all five checks pass, with 121 tests. I haven't marked the phase complete, updated the plan, committed or pushed; that waits for your browser check.
+
+**What you'll see:**
+- **The total** is always based on your whole collection, so searching or sorting never changes it. It shows one price date when every price shares it, and a range when they differ.
+- **Demo prices** never count toward the real total. They get their own labelled line: "Demo estimate (sample data, not market value)".
+- **Search and sort** use one form, so changing the sort keeps your search. Both price sorts use the saved estimate for each card's exact printing and grade, put unpriced cards last, and break ties by name. My Collection still makes no provider calls.
+- **Each poster's wear** comes from its own entry, so it stays the same when the card moves around the grid. I ported the prototype's look: the thin rim, the small nicks and tears, the warm mottling and stains, and the occasional lifted corner.
+- **Readability:** with every wear layer at its darkest, the ink text still passes the contrast check (4.76:1 against the 4.5:1 needed). The prototype's red quantity wouldn't pass (2.81:1), so poster text, the "View card details" link and the focus ring are all ink. Badges, labels and buttons sit on white.
+
+**Test repairs:** two existing tests needed small fixes for the new markup and the new total, without changing what they check. I also slipped twice by subclassing a TDD test class, as in Phase 5, and caught both before running anything. All of this is recorded in `docs/verification/phase-06.md`, which has the browser result marked as pending.
+
+**Browser steps** (demo mode, `uv run python manage.py runserver`):
+1. **Sign up a fresh collector,** so cards from earlier phases don't change the numbers. Add these demo cards: Captain Redbeard (Ungraded) twice, Captain Redbeard (Parallel), Navigator Mira, Swordsman Kaito (not the Reprint), Shipwright Bram, and Captain Redbeard again as PSA 10.
+   - Each entry should appear as its own Wanted Poster, and the rows should line up.
+   - Each poster should show its name, number, set · rarity · finish, grade, quantity, "0 reserved", "N available", and its price or no-price message.
+2. **Read the total above the grid.** You should see:
+   - "Estimated collection value: No estimate available", because every price is demo data
+   - "Demo estimate (sample data, not market value): $21.25 based on 4 of 7 copies"
+   - "Price date: 2026-12-01"
+3. **Sort by Price high to low.** You should get Parallel ($18.40), Redbeard ($1.25), Kaito ($0.35), then Redbeard PSA 10, Navigator Mira and Shipwright Bram. **Then sort by Price low to high:** the three priced posters reverse, and the same three unpriced posters stay last in the same A–Z order.
+4. **Search "redbeard"**, then change the sort: the search should stay. **Search "OP99-003":** only Kaito should show. **Search "zzz":** you should get the no-match message and a "clear the search" link. The total shouldn't change in any of these.
+5. **Pick two or three posters** and note their edges, stains and any lifted corner. Then search, sort and reload. Each poster should keep its own wear wherever it lands.
+6. **Check readability** on every poster: names, printings, grades, quantities and prices should be easy to read over the wear. Press Tab through the page and check that the focus ring is visible on the posters.
+
+Let me know how it goes, including anything you'd like changed. Once you approve, I'll finish the verification notes, update the plan, `HANDOFF.md` and `PROMPTS.md`, and ask for your go-ahead before committing and pushing.
+
+**6. User:**
+
+> Phase 6 looks good in my browser review. Record my overall approval and the automated results in docs/verification/phase-06.md, mark Phase 6 complete in the plan, and update README.md, PROMPTS.md, and HANDOFF.md so Phase 7 (Listings) is next. Keep .env out of the commit and scan the staged changes for secrets. Then commit and push Phase 6, and stop before starting Phase 7.
+
+**Claude** (between tool calls):
+
+I'll start by reading the README and the uncommitted part of PROMPTS.md.
+
+**Claude** (between tool calls):
+
+First, the verification notes: your approval and the final automated results.
+
+**Claude** (between tool calls):
+
+Now the plan: the status block, the Phase 6 status note and the checklists.
+
+**Claude** (between tool calls):
+
+The prototype README still says the search and sort recheck is pending, so I'll note that it has now been done:
+
+**Claude** (between tool calls):
+
+Now the `PROMPTS.md` entry, at the top as the newest, above the Phase 5 entry:
+
+### Summary
+- **Outcome:**
+  - **Phase 6 built and verified** by the user in the browser in demo mode ("Phase 6 looks good in my browser review."). All five checks pass with 121 tests (110 before the phase: 3 TDD tests and 8 ordinary tests added).
+  - **The Wanted Poster grid** replaces the plain My Collection list. Each tile has "N reserved" and "N available" badges written in words.
+  - **`collection/wear.py`** ports the prototype's wear generator to Python, seeded from each entry's pk.
+  - **`collection/browse.py`** adds search by name or number and the six sorts, through one GET form that keeps both choices.
+  - **`collection/totals.py`** adds the partial total for the whole collection, with a separate labelled demo line.
+  - **There are no new models, migrations or URLs,** and My Collection still makes no provider calls.
+  - **Docs:** `docs/verification/phase-06.md`, the plan (Phase 6 complete), the README (status, the new My Collection features, two new known limitations), `prototypes/README.md` (the search and sort recheck is done) and `HANDOFF.md` (now for Phase 7).
+  - **Also committed:** the addition to the Phase 5 entry (its final report), appended after the Phase 5 commit and left unstaged until now.
+- **Deviations:**
+  - **The user set three rules that went beyond Claude's proposals:** keep the total the same when searching or sorting, show one price date when all prices match and a range when they differ, and break price-sort ties by name. Claude had proposed the first and the third; the user confirmed them and added the second.
+  - **The user approved each RED test unchanged.** No follow-up questions were needed.
+  - **Claude departed from the prototype's red quantity** after a worst-case contrast check: red-dark would be 2.81:1 on the darkest paper. Poster text, links and the focus ring are ink instead. The user didn't object in the browser review.
+- **Sideways:**
+  - **Claude repeated a Phase 5 slip twice:** first drafts of the wear test and the total wording tests subclassed a TDD test class, which would have rerun or blanked its test. Both were caught and moved onto base classes before running. The first draft of the sort test also used a needless `PartialTotalTests.__base__` shortcut, replaced with `TestCase`.
+  - **Two existing tests needed mechanical repairs:** the Phase 5 `$4.20` count (the total now also prints it) and the old `<strong>Quantity:</strong>` markup.
+  - **Claude's progress line after the first five-check run gave the wrong counts:** "121 tests: 112 from before the phase plus 9 new ones". The correct figures are 110 before the phase and 11 new. The verification notes had the same slip and were corrected before the user saw them.
+  - **The first draft of the browser steps had the wrong demo total** ($22.35, 5 of 8 copies). Claude corrected it to $21.25, 4 of 7 copies, before handing over, and added a fresh sign-up so earlier test cards wouldn't change the numbers.
+  - **The first headless Edge screenshot didn't save** when Edge was called directly from PowerShell. It worked when run through `Start-Process -Wait`.
+  - **A pointless comment** added to the wear test was removed straight away.
+
 ## 2026-12-06 — /implement Phase 5: prices and card detail
 
 ### Transcript
@@ -35,7 +443,8 @@ Each entry has this shape:
 - **User messages:** copied word for word. Messages 1 and 2 were pasted in. Messages 3 to 7 appear as typed.
 - **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
 - **Left out:** tool calls, raw tool output, the `/implement` and `/tdd` skill text Claude read, and one automatic "the user hasn't heard from you in a while" reminder from the app (not a user message). The session started after `/clear`.
-- **Not included:** Claude's last reply, the report after committing and pushing, because it was written after this entry was committed.
+- **Added after the commit:** Claude's final report and the progress lines before it, appended at the user's request after the Phase 5 commit (`5e25f61`) and left unstaged for Phase 6.
+- **Not included:** that request itself ("Append your final Phase 5 report to the existing Phase 5 entry in PROMPTS.md…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private messages appeared in the conversation. Every provider call in Phase 5 was mocked or served by the demo or `failing` providers; no live TCG API or Grok call was made.
 
 **1. User** (pasted):
@@ -389,6 +798,38 @@ Now `HANDOFF.md`, rewritten for Phase 6:
 **Claude** (between tool calls):
 
 Now the `PROMPTS.md` entry, placed at the top as the newest, above the Phase 4 entry:
+
+**Claude** (between tool calls):
+
+Now a final check run, a check that `.env` is ignored, and staging of the Phase 5 files only:
+
+**Claude** (between tool calls):
+
+Every match is a test placeholder: an empty key, `test-key`, `real-looking-key`, or test password `x`. A last scan for long key-like strings, then the commit:
+
+**Claude:**
+
+Phase 5 is complete, committed as `5e25f61` and pushed to `origin/main`. I've stopped there and haven't started Phase 6.
+
+**What I updated:**
+- **`docs/verification/phase-05.md`:**
+  - your overall approval, quoted: "Phase 5 looks good in my browser checks."
+  - the five automated checks (110 tests pass, up from 89), and which tests cover each item in the plan's Phase 5 checklist
+  - what was built and the decisions you made during the phase
+  - the three TDD tests, with why each failed and what made it pass, plus the test repairs I reported
+  - the browser steps, and what's still open
+- **Plan:** Phase 5 is marked complete, the next phase is Phase 6, and the Phase 5 checklists are ticked. The live TCG API retention review is left unticked and marked pending, because no live check was run.
+- **README:** the status now covers Phases 1 to 5. A new section explains `PRICING_PROVIDER`, the refresh rules, and how to see a failed refresh in demo mode. Two known limitations are new: there are no graded prices, and each live refresh uses one TCG API request. It also links the Phase 5 notes.
+- **`HANDOFF.md`:** now points to Phase 6. It lists what Phase 5 added and the rules for the Wanted Poster grid, search and sort, and the partial total.
+- **`PROMPTS.md`:** a new Phase 5 entry at the top, with this session's messages and replies word for word and a summary. It doesn't include this final reply, because the entry was committed before I wrote it.
+  - The commit also includes the addition to the Phase 4 entry that had been left uncommitted after the Phase 4 commit.
+
+**Before committing:**
+- I reran the five checks, and they passed.
+- `.env` and `db.sqlite3` are ignored by Git and weren't staged. I staged only the 19 Phase 5 files by name.
+- I scanned the staged changes for secrets and found none. The only key-like values are test placeholders (`test-key`, `real-looking-key`, empty keys), and `.env.example` still has only placeholders.
+
+The working tree is clean and matches `origin/main`.
 
 ### Summary
 - **Outcome:**

@@ -1,0 +1,18 @@
+{% comment %}
+The partial total for the whole collection. Search and sort never change it.
+Demo prices never count toward the real total: they get their own labelled line.
+{% endcomment %}
+<section class="collection-total" aria-label="Collection value">
+  {% if total.has_estimate %}
+    <p class="total-value">Estimated collection value: ${{ total.value|floatformat:"2g" }} based on {{ total.covered }} of {{ total.copies }} cop{{ total.copies|pluralize:"y,ies" }}</p>
+    {% include "collection/includes/total_dates.html" with t=total %}
+  {% else %}
+    <p class="total-value">Estimated collection value: No estimate available</p>
+  {% endif %}
+  {% if demo_total.has_estimate %}
+    <div class="demo-total">
+      <p class="demo-label">Demo estimate (sample data, not market value): ${{ demo_total.value|floatformat:"2g" }} based on {{ demo_total.covered }} of {{ demo_total.copies }} cop{{ demo_total.copies|pluralize:"y,ies" }}</p>
+      {% include "collection/includes/total_dates.html" with t=demo_total %}
+    </div>
+  {% endif %}
+</section>

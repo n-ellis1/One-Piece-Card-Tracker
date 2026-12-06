@@ -1,49 +1,47 @@
-# Handoff: implement Phase 6 only (Wanted Poster My Collection and the partial total)
+# Handoff: implement Phase 7 only (Listings)
 
-**Next session goal:** implement **Phase 6** of the approved plan, and nothing past it.
+**Next session goal:** implement **Phase 7** of the approved plan, and nothing past it.
 
 ## Read first
 
-- [plans/one-piece-card-tracker.md](plans/one-piece-card-tracker.md): the architectural decisions header and **Phase 6**. The status block records Phases 1 to 5 as complete.
-- [prd/one-piece-card-tracker.md](prd/one-piece-card-tracker.md): read it before changing behaviour (CLAUDE.md). Phase 6 covers user stories 29, 30, 34–39, 41, 42 and 44–46, plus "My Collection design (prototype decision)" and the partial total under "Requirements agreed but not shown in the prototype".
-- [prototypes/README.md](prototypes/README.md) and `prototypes/my-collection-layouts.html`: the approved Wanted Poster design, its seeded wear, and the search and sort controls.
+- [plans/one-piece-card-tracker.md](plans/one-piece-card-tracker.md): the architectural decisions header and **Phase 7**. The status block records Phases 1 to 6 as complete.
+- [prd/one-piece-card-tracker.md](prd/one-piece-card-tracker.md): read it before changing behaviour (CLAUDE.md). Phase 7 covers user stories 54–59, story 69 for open listings, and the start of story 4. See also "Trading", "Trade history", "Availability and concurrency" and "URL and form behaviour".
 - [CLAUDE.md](CLAUDE.md): the workflow, the five checks, and the commit and push rules.
-- [PROMPTS.md](PROMPTS.md): the newest entry (2026-12-06, Phase 5).
-- [docs/verification/phase-05.md](docs/verification/phase-05.md): how Phase 5 was built and verified. Phase 6's notes go in `docs/verification/phase-06.md`.
+- [PROMPTS.md](PROMPTS.md): the newest entry (2026-12-06, Phase 6).
+- [docs/verification/phase-06.md](docs/verification/phase-06.md): how Phase 6 was built and verified. Phase 7's notes go in `docs/verification/phase-07.md`.
 
 ## Current state
 
-- **Phases 1 to 5 are complete,** committed and pushed. The user verified Phase 5 in the browser in demo mode on 2026-12-06. 110 tests pass.
-- **What Phase 5 added:**
-  - **`catalog.models.PriceEstimate`:** one row per variant and grade, with the price, source, as-of date, `last_success_at`, `last_attempt_at` and a demo flag. TCG API Free's `market_price` is saved only as the **Ungraded** estimate; graded entries use only an estimate at their own grade.
-  - **`catalog/pricing.py`:**
-    - the demo, TCG API and `failing` pricing providers, chosen with `PRICING_PROVIDER`
-    - `refresh_if_due(entry)`, used only by card detail
-    - `attach_saved_estimates(entries)`, which sets `entry.estimate` from saved data in one query and never calls a provider
-  - **`/collection/<pk>/`** (`collection:detail`): owner-only card detail with the price, its source and date, the demo label, and the no-price messages.
-  - **My Collection** shows each entry's saved price, or "No price estimate available" or "No graded estimate available", and a "View card details" link. The price markup is in `collection/templates/collection/includes/price.html`.
-  - **`CollectionEntry.is_graded`** property.
-- **Not built yet:** the Wanted Poster grid, search and sort of My Collection, and the partial total (Phase 6), and everything to do with trading.
+- **Phases 1 to 6 are complete,** committed and pushed. The user verified Phase 6 in the browser in demo mode on 2026-12-06. 121 tests pass.
+- **What Phase 6 added:**
+  - **The Wanted Poster grid** on My Collection (`collection/templates/collection/includes/poster.html`). Each tile has "N reserved" and "N available" badges from `free_copies()`.
+  - **`collection/wear.py`:** per-entry wear seeded from the entry's pk, with all wear layers behind the text. Poster text is ink only, for contrast.
+  - **`collection/browse.py`:** search by name or number, and the six sorts. One GET form (`?q=…&sort=…`) keeps both choices.
+  - **`collection/totals.py`:** the partial total for the whole collection. Demo prices get their own labelled line.
+  - **No new models or URLs.**
+- **Not built yet:** the `trading` app and everything in it (listings, offers, trades, messages).
 
-## How to work Phase 6
+## How to work Phase 7
 
 - `/implement` with the PRD and plan, and `/tdd` where it fits.
 - **The user's rule for TDD (2026-12-06):** after each failing test, stop and show the test, why it failed and what passing will prove, then wait for the user's review **before writing the fix**. Don't run straight through to green, even after the behaviours are approved. Make each RED fail on an assertion, building scaffolding first if needed.
 - **Key rules from the plan and PRD:**
-  - **The total** multiplies each copy by the estimate for its **exact** printing and grade. It leaves out copies with no estimate and says "based on N of M copies", with the price date range. It shows "No estimate available" when no copy has a usable price.
-  - **Demo prices** never count in a real total, and a demo total is labelled. `PriceEstimate.is_demo` is the flag.
-  - **Sort options:** Newest added (default), Oldest added, Price high to low, Price low to high, Name A–Z and Name Z–A. Unpriced entries sort last in both price sorts. Search by name or number combines with sort.
-  - **Poster wear** is seeded from the entry, so it stays the same across requests, search and sort. It stays subtle behind text that passes contrast checks, and statuses are written in words.
-  - **My Collection** must keep reading saved prices only. Use `attach_saved_estimates()`, never `refresh_if_due()`.
-  - **Reserved and available badges:** reservations arrive in Phase 9. Use `collection.availability.free_copies(entry)`, which returns the quantity for now.
-- Finish the phase the same way as before: the five checks, browser verification by the user, `docs/verification/phase-06.md`, a plan update, then one commit and push only after the user's go-ahead.
+  - **A new `trading` app with a `Listing` model.** It keeps its own FK to the `CardVariant`, the grade (company and value, with Ungraded as `UNGRADED` and an empty grade, as on entries), and an FK to the owner. It also has a nullable link to the `CollectionEntry`, so history survives when the entry is deleted.
+  - **Listing statuses:** open, in trade, closed and completed. Phase 7 uses open and closed.
+  - **Listing needs a free copy.** Use `collection.availability.free_copies(entry)`, in the same atomic block as the change it allows. An owner can list their only copy.
+  - **At most one open listing per entry.** Consider a database constraint as well as the check.
+  - **Closing** is a conditional update from open to closed. If no row changed, stop with a message. A closed listing never reopens by itself.
+  - **Removing the last copy** of a listed entry closes its open listing as "card no longer available". Removing one of several copies leaves the listing open. This belongs inside `collection.services.remove_copies()`'s transaction.
+  - **`/listings/`** (any signed-in collector) browses and searches open listings by name or number, showing the printing, the grade and the owner's username only. **`/listings/<pk>/`** shows only the listed card. Every state change is a CSRF-protected POST. Only the owner can create or close a listing. Never reveal anything else about another collector's collection.
+  - **Wear and readability rules** from Phase 6 apply if listings reuse the poster look. Statuses are written in words.
 
 ## Open items
 
 - **Live Grok check: pending.** The client has only been tested against mocked responses. Before any live scan, revisit xAI's retention and training terms (PRD open decision 3), then record the scan in `docs/research/live-provider-checks.md`.
-- **Live TCG API catalog and pricing: unverified.** Both clients have been tested only against mocked responses. The client reads rows from the response's `data` key. Before relying on live prices, revisit the non-commercial confirmation and TCG API's retention questions (PRD open decision 3).
+- **Live TCG API catalog and pricing: unverified.** Both clients have been tested only against mocked responses. Before relying on live prices, revisit the non-commercial confirmation and TCG API's retention questions (PRD open decision 3).
+- **Real (non-demo) collection totals** have been checked only in tests and a headless render, because demo mode has only demo prices.
 - **Live image permissions:** placeholders stay until the final review.
-- **Failed-refresh check in demo mode:** saved prices aren't due for 24 hours, so the README gives a `manage.py shell -c` command that marks them as checked 2 days ago before `PRICING_PROVIDER=failing` is tried.
-- **Windows encoding and line endings:** piping non-ASCII text into `uv run python -` through a heredoc garbles it, and a Python heredoc once corrupted `collection/tests.py`. Use the Edit tool, or run Python from a script file and write bytes.
+- **Windows encoding and line endings:** piping non-ASCII text into `uv run python -` through a heredoc garbles it. Use the Edit tool, or run Python from a script file.
 - **Template escaping in tests:** Django escapes apostrophes as `&#x27;`, so `assertContains` on text like "couldn't" needs `escape(...)`.
+- **Test classes:** share setup through a base class with no tests of its own. Twice now (Phases 5 and 6), a first draft subclassed a TDD test class, which reruns or blanks its test.
 - **`ruff check --fix`** removes imports that aren't used yet. Run it after the code that uses them is in place.

@@ -1,0 +1,6 @@
+{# One date when every price used shares it; a range when they differ. #}
+{% if t.single_date %}
+  <p class="total-dates">Price date: {{ t.first_date|date:"Y-m-d" }}</p>
+{% elif t.first_date %}
+  <p class="total-dates">Price dates: {{ t.first_date|date:"Y-m-d" }} to {{ t.last_date|date:"Y-m-d" }}</p>
+{% endif %}

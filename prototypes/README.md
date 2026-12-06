@@ -14,6 +14,7 @@ Compared three layouts: Straw Hat Clean (table), Wanted Poster (tile grid), and 
 
 - The user ran browser checks on the controls and Manual Search changes and reported that they passed, so search and sort worked at that point. The checklist Claude gave them was: price sorts keeping cards with no estimate last, search combined with sort, Manual Search cancel leaving the collection unchanged, and Confirm adding a card or raising its quantity. The user reported only the overall result, not each item.
 - **The checks were not repeated after the final styling passes.** Those passes only changed how the tiles look (edges, curls, mottling), and the markup now has extra layers inside each tile. Headless screenshots showed the page loading and rendering with the controls in place, but nobody re-ran search and sort. Re-check them once the real Django templates exist.
+- **Rechecked in the app (2026-12-06, Phase 6):** the real My Collection template passed the user's browser review, including both price sorts with unpriced cards last and search combined with sort. See `docs/verification/phase-06.md`.
 
 ### What the prototype informed
 

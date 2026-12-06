@@ -1,0 +1,47 @@
+{% comment %}
+One Wanted Poster tile. The wear layers (rim, paper, mottling, curl) sit behind the
+text and are hidden from screen readers. Their styles come from the entry's own
+seed, so a poster keeps its wear wherever it lands in the grid.
+{% endcomment %}
+<li class="poster-wrap" id="entry-{{ entry.pk }}" style="--edge: {{ entry.wear.edge }}">
+  <div class="poster-wear" aria-hidden="true">
+    <div class="poster-rim"></div>
+    <div class="poster-paper" style="background-image: {{ entry.wear.paper }}">
+      {% for layer in entry.wear.mottles %}<i class="mot mot-{{ layer.tone }}" style="{{ layer.style }}"></i>{% endfor %}
+    </div>
+    {% if entry.wear.curl %}<div class="curl curl-{{ entry.wear.curl }}"><div class="flap"></div></div>{% endif %}
+  </div>
+
+  <article class="poster" aria-labelledby="entry-name-{{ entry.pk }}">
+    <p class="poster-wanted" aria-hidden="true">Wanted</p>
+    <div class="poster-art">
+      {% if entry.variant.display_image %}
+        <img src="{{ entry.variant.display_image }}" alt="Mock image of {{ entry.variant.name }}" width="100" height="140">
+      {% else %}
+        <div class="poster-placeholder" role="img" aria-label="Card image not shown">Image not shown</div>
+      {% endif %}
+    </div>
+    <h2 id="entry-name-{{ entry.pk }}" class="card-name">{{ entry.variant.name }}</h2>
+    <p class="poster-number">{{ entry.variant.number }}</p>
+    <p class="poster-printing">{{ entry.variant.set_name|default:"Unknown set" }} · {{ entry.variant.rarity|default:"Unknown rarity" }} · {{ entry.variant.finish|default:"Unknown finish" }}</p>
+    <p class="poster-grade">Grade: {{ entry.grade_label }}</p>
+    <p class="poster-quantity">Quantity: {{ entry.quantity }}</p>
+    <p class="poster-badges">
+      <span class="badge">{{ entry.reserved }} reserved</span>
+      <span class="badge">{{ entry.free }} available</span>
+    </p>
+    {# Saved prices only: My Collection never calls a provider. #}
+    {% include "collection/includes/price.html" with estimate=entry.estimate graded=entry.is_graded %}
+    {% if entry.variant.is_demo %}<p class="demo-label">Demo card: sample data, not a real printing.</p>{% endif %}
+    <div class="poster-actions">
+      <p class="poster-link"><a href="{% url 'collection:detail' entry.pk %}">View card details<span class="visually-hidden"> for {{ entry.variant.name }} ({{ entry.grade_label }})</span></a></p>
+      <form method="post" action="{% url 'collection:remove' entry.pk %}" class="remove-form">
+        {% csrf_token %}
+        <label for="remove-count-{{ entry.pk }}">Copies to remove</label>
+        <input type="number" name="count" id="remove-count-{{ entry.pk }}" value="1" min="1"
+               step="1" required inputmode="numeric">
+        <button type="submit" class="btn btn-small btn-secondary">Remove<span class="visually-hidden"> copies of {{ entry.variant.name }} ({{ entry.grade_label }})</span></button>
+      </form>
+    </div>
+  </article>
+</li>

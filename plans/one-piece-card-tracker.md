@@ -8,7 +8,8 @@
   - **Phase 3: complete** (2026-12-06). The user verified it in the browser in demo mode. The optional live Grok check is pending. See [docs/verification/phase-03.md](../docs/verification/phase-03.md).
   - **Phase 4: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-04.md](../docs/verification/phase-04.md).
   - **Phase 5: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-05.md](../docs/verification/phase-05.md).
-  - **Next: Phase 6.**
+  - **Phase 6: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-06.md](../docs/verification/phase-06.md).
+  - **Next: Phase 7.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -312,21 +313,29 @@ My Collection becomes the approved Wanted Poster grid. Each tile shows the name 
 - It shows "No estimate available" when no copy has a usable price.
 - Demo prices never count toward a real total, and a demo total is labelled.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-06.md](../docs/verification/phase-06.md).
+
+- **The total covers the whole collection (user, 2026-12-06).** Search and sort never change it. It shows one price date when every price shares it, and a range when they differ.
+- **Demo prices get their own labelled line,** "Demo estimate (sample data, not market value)", and never count in the real total.
+- **Search and sort** use one GET form (`?q=…&sort=…`) on the server, with no JavaScript. Price-sort ties, unpriced entries included, break by name A–Z (user). An unknown sort falls back to Newest added.
+- **Wear** is generated in `collection/wear.py`, a port of the prototype's generator, seeded from the entry's pk. The poster text is ink only, because red-dark fails contrast on the darkest paper.
+- **New modules:** `collection/browse.py` (search and sort), `collection/totals.py` (the partial total) and `collection/wear.py`. There are no new models or URLs.
+
 ### Automated checks
 
-- [ ] The total multiplies each copy by its exact grade's estimate, leaves out copies with no estimate, and counts the copies it covers correctly.
-- [ ] The total shows the correct date range, and shows "No estimate available" when no copy has a usable price.
-- [ ] Demo prices are never mixed into a real total, and a demo total carries its label.
-- [ ] Each sort option returns the right order, with unpriced entries last in both price sorts.
-- [ ] Search filters by name and by number, and works together with sort.
-- [ ] A tile's wear seed stays the same across requests, searches and sorts.
+- [x] The total multiplies each copy by its exact grade's estimate, leaves out copies with no estimate, and counts the copies it covers correctly.
+- [x] The total shows the correct date range, and shows "No estimate available" when no copy has a usable price.
+- [x] Demo prices are never mixed into a real total, and a demo total carries its label.
+- [x] Each sort option returns the right order, with unpriced entries last in both price sorts.
+- [x] Search filters by name and by number, and works together with sort.
+- [x] A tile's wear seed stays the same across requests, searches and sorts.
 
 ### Browser verification
 
-- [ ] **UI recheck carried over from the prototype:** price high to low and low to high, with unpriced entries last in both. Search by name and by number, then change the sort.
-- [ ] Check that each poster's wear doesn't change when you search or sort.
-- [ ] Check that names, printings, grades, quantities and prices are readable, and the grid stays aligned with real data and graded entries.
-- [ ] Check the total's wording, coverage count and date range. Check "No estimate available" with an unpriced collection, and the demo total label.
+- [x] **UI recheck carried over from the prototype:** price high to low and low to high, with unpriced entries last in both. Search by name and by number, then change the sort.
+- [x] Check that each poster's wear doesn't change when you search or sort.
+- [x] Check that names, printings, grades, quantities and prices are readable, and the grid stays aligned with real data and graded entries.
+- [x] Check the total's wording, coverage count and date range. Check "No estimate available" with an unpriced collection, and the demo total label. **In demo mode, every price is demo data, so the real line showed "No estimate available" next to the labelled demo total.** A real total with live prices was checked only in tests and in Claude's headless render.
 
 ---
 

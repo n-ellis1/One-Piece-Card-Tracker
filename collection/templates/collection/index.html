@@ -7,27 +7,41 @@
   <p class="lede">Only you can see your collection.</p>
   <p><a class="btn" href="{% url 'collection:search' %}">Add a card</a></p>
 
+  {% if has_entries %}
+    {% include "collection/includes/total.html" %}
+
+    {# Search and sort share one GET form, so changing one keeps the other. #}
+    <form method="get" action="{% url 'collection:index' %}" class="collection-controls" role="search">
+      <div class="field">
+        <label for="collection-q">Search my collection</label>
+        <input type="search" name="q" value="{{ query }}" id="collection-q" maxlength="100"
+               placeholder="Card name or number">
+      </div>
+      <div class="field">
+        <label for="collection-sort">Sort by</label>
+        <select name="sort" id="collection-sort">
+          {% for value, label in sort_choices %}
+            <option value="{{ value }}"{% if value == sort %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn">Show cards</button>
+      {% if query %}<a href="{% url 'collection:index' %}?sort={{ sort }}">Clear search</a>{% endif %}
+    </form>
+  {% endif %}
+
   {% if entries %}
-    {# A plain list for now. The Wanted Poster grid arrives in Phase 6. #}
-    <ul class="entry-list">
+    <p class="shown-count">Showing {{ entries|length }} of {{ entry_count }} entr{{ entry_count|pluralize:"y,ies" }}</p>
+    <ul class="poster-grid">
       {% for entry in entries %}
-        <li class="paper-panel entry">
-          {% include "collection/includes/card_summary.html" with card=entry.variant %}
-          <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
-          <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
-          {# Saved prices only: My Collection never calls a provider. #}
-          {% include "collection/includes/price.html" with estimate=entry.estimate graded=entry.is_graded %}
-          <p><a href="{% url 'collection:detail' entry.pk %}">View card details<span class="visually-hidden"> for {{ entry.variant.name }} ({{ entry.grade_label }})</span></a></p>
-          <form method="post" action="{% url 'collection:remove' entry.pk %}" class="remove-form">
-            {% csrf_token %}
-            <label for="remove-count-{{ entry.pk }}">Copies to remove</label>
-            <input type="number" name="count" id="remove-count-{{ entry.pk }}" value="1" min="1"
-                   step="1" required inputmode="numeric">
-            <button type="submit" class="btn btn-small btn-secondary">Remove</button>
-          </form>
-        </li>
+        {% include "collection/includes/poster.html" %}
       {% endfor %}
     </ul>
+  {% elif has_entries %}
+    <section class="paper-panel empty-state">
+      <h2>No matching cards</h2>
+      <p>No cards in your collection match “{{ query }}”. Check the name or number, or <a href="{% url 'collection:index' %}?sort={{ sort }}">clear the search</a>.</p>
+    </section>
   {% else %}
     <section class="paper-panel empty-state">
       <h2>Your collection is empty</h2>

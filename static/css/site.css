@@ -107,7 +107,7 @@ h2 { margin: 0 0 8px; font-size: 1.3rem; }
 }
 
 /* Paper panel: a plain, readable take on the poster paper.
-   The full worn poster treatment comes with the tile grid (Phase 6). */
+   The full worn poster treatment is on the My Collection tiles (Phase 6, below). */
 .paper-panel {
   background: var(--paper);
   border: 2px solid var(--paper-edge);
@@ -240,3 +240,97 @@ a.btn { text-decoration: none; display: inline-block; }
 .remove-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
 .remove-form label { font-weight: bold; }
 .remove-form input { width: 5em; padding: 4px 6px; font: inherit; border: 1px solid var(--tan-dark); border-radius: 4px; }
+
+/* Phase 6: My Collection controls, the partial total and the Wanted Poster grid */
+.collection-total {
+  background: var(--white); border-left: 4px solid var(--red);
+  padding: 10px 14px; margin: 16px 0;
+}
+.collection-total p { margin: 2px 0; }
+.total-value { font-size: 1.15rem; font-weight: bold; }
+.total-dates { color: var(--muted); font-size: .95rem; }
+.demo-total { margin-top: 8px; }
+.collection-controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-bottom: 8px; }
+.collection-controls .field { margin: 0; }
+.collection-controls input { min-width: 240px; }
+.shown-count { color: var(--muted); margin: 0 0 16px; }
+
+.poster-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 24px;
+  align-items: stretch; /* posters in a row share one height, so the grid stays aligned */
+}
+
+/* Poster wear (from prototypes/my-collection-layouts.html). The layers are absolutely
+   positioned behind the text, so wear never moves or resizes anything in the tile.
+   --edge is the poster's own wavy outline, set per entry from its seed. */
+.poster-wrap { position: relative; }
+.poster-wear {
+  position: absolute; inset: 0; pointer-events: none;
+  filter: drop-shadow(3px 4px 3px rgba(80, 50, 20, .35));
+}
+/* Thin soft brown rim: the paper is the same outline, scaled in by 1.2%. */
+.poster-rim { position: absolute; inset: 0; background: var(--paper-edge); clip-path: var(--edge); }
+.poster-paper {
+  position: absolute; inset: 0; overflow: hidden;
+  background-color: var(--paper); clip-path: var(--edge); transform: scale(.988);
+}
+/* Faint paper grain. */
+.poster-paper::before {
+  content: ""; position: absolute; inset: 0;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='4'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .24  0 0 0 0 .1  0 0 0 .2 0'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>");
+}
+/* Mottling: soft amber and cream patches. Size, position and strength are set per poster. */
+.mot { position: absolute; inset: 0; }
+.mot-amber { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='360' height='360'><filter id='a' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.011' numOctaves='3' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .78  0 0 0 0 .5  0 0 0 0 .2  2.6 0 0 0 -1.1'/></filter><rect width='360' height='360' filter='url(%23a)'/></svg>"); }
+.mot-cream { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='360' height='360'><filter id='c' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.009' numOctaves='3' seed='19' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .97  0 0 0 0 .88  2.6 0 0 0 -1.2'/></filter><rect width='360' height='360' filter='url(%23c)'/></svg>"); }
+/* A barely lifted corner tip: .curl carries the soft shadow, .flap is the folded paper. */
+.curl { position: absolute; width: 5%; height: 3.6%; }
+.curl .flap { width: 100%; height: 100%; }
+.curl-tr { top: 0; right: 0; filter: drop-shadow(-1px 1px 2px rgba(60, 35, 10, .13)); }
+.curl-tr .flap { clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(to bottom left, #e8d9b0, #f2e6c4); }
+.curl-tl { top: 0; left: 0; filter: drop-shadow(1px 1px 2px rgba(60, 35, 10, .13)); }
+.curl-tl .flap { clip-path: polygon(100% 0, 0 100%, 100% 100%); background: linear-gradient(to bottom right, #e8d9b0, #f2e6c4); }
+.curl-br { bottom: 0; right: 0; filter: drop-shadow(-1px -1px 2px rgba(60, 35, 10, .13)); }
+.curl-br .flap { clip-path: polygon(0 100%, 100% 0, 0 0); background: linear-gradient(to top left, #e8d9b0, #f2e6c4); }
+.curl-bl { bottom: 0; left: 0; filter: drop-shadow(1px -1px 2px rgba(60, 35, 10, .13)); }
+.curl-bl .flap { clip-path: polygon(100% 100%, 0 0, 100% 0); background: linear-gradient(to top right, #e8d9b0, #f2e6c4); }
+
+/* Poster text is ink only, kept clear of the worn edge by the padding.
+   Worst case, computed 2026-12-06: base paper + grain + both stains at their centres +
+   the strongest amber mottling + the darkest crease line = rgb(180,132,77).
+   Ink on that is 4.76:1 (AA). Red-dark would be only 2.81:1 and the blue focus ring
+   about 2.6:1, so neither is used on the paper. Badges, labels and buttons sit on white. */
+.poster {
+  position: relative; height: 100%; padding: 20px 18px 18px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; color: var(--ink);
+}
+.poster p { margin: 2px 0; }
+.poster-wanted {
+  align-self: stretch; font-size: 1.5rem; font-weight: bold; letter-spacing: .15em;
+  text-transform: uppercase; border-bottom: 3px double var(--ink); padding-bottom: 4px;
+}
+.poster-art { margin: 10px 0; }
+.poster-art img { display: block; border-radius: 4px; }
+.poster-placeholder {
+  width: 100px; height: 140px; display: grid; place-items: center; padding: 6px;
+  border: 2px dashed var(--tan-dark); background: var(--tan-light); color: var(--ink); font-size: .85rem;
+}
+.poster .card-name { margin: 4px 0; font-size: 1.1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.poster-number { font-weight: bold; letter-spacing: .05em; }
+.poster-printing { font-size: .9rem; }
+.poster-quantity { font-size: 1.2rem; font-weight: bold; margin-top: 6px; }
+.poster a { color: var(--ink); font-weight: bold; }
+.poster a:hover { text-decoration-thickness: 3px; }
+.poster :focus-visible { outline-color: var(--ink); }
+.poster-badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0; }
+.badge {
+  display: inline-block; padding: 0 8px; font-size: .85rem; font-weight: bold;
+  border: 2px solid var(--ink); border-radius: 3px; background: var(--white);
+}
+.poster .price-estimate { margin-top: 4px; }
+.poster .price-value strong { font-weight: bold; }
+.poster .price-source, .poster .price-missing { font-size: .9rem; }
+.poster .demo-label { margin: 6px auto 0; flex-basis: auto; font-size: .85rem; background: var(--white); }
+.poster-actions { margin-top: auto; padding-top: 10px; }
+.poster .remove-form { justify-content: center; }

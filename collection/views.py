@@ -20,6 +20,8 @@ from catalog.providers import (
 from catalog.uploads import inspect_image
 from catalog.vision import UnrecognizedDemoImage, get_vision_provider
 
+from .availability import free_copies
+from .browse import SORT_CHOICES, clean_sort, search_entries, sort_entries
 from .forms import GradeForm, RemoveCopiesForm, ScanUploadForm, SearchForm
 from .grades import UNGRADED, grade_label
 from .models import CollectionEntry
@@ -32,6 +34,8 @@ from .selection import (
     read_selection_token,
 )
 from .services import NotEnoughFreeCopies, add_confirmed_copy, remove_copies
+from .totals import collection_totals
+from .wear import poster_wear
 
 EXPIRED_MESSAGE = (
     "That selection has expired. Search again and pick the printing. Nothing was added."
@@ -43,10 +47,34 @@ INVALID_MESSAGE = (
 
 @login_required
 def my_collection(request):
+    # Saved prices only: My Collection never calls a provider.
     entries = attach_saved_estimates(
         CollectionEntry.objects.filter(owner=request.user).select_related("variant")
     )
-    return render(request, "collection/index.html", {"entries": entries})
+    # The total always covers the whole collection, whatever is searched or sorted.
+    total, demo_total = collection_totals(entries)
+    query = request.GET.get("q", "").strip()[:100]
+    sort = clean_sort(request.GET.get("sort", ""))
+    shown = sort_entries(search_entries(entries, query), sort)
+    for entry in shown:
+        # Wear is seeded from the entry itself, never from its place in the grid.
+        entry.wear = poster_wear(entry)
+        entry.free = free_copies(entry)
+        entry.reserved = entry.quantity - entry.free
+    return render(
+        request,
+        "collection/index.html",
+        {
+            "has_entries": bool(entries),
+            "entry_count": len(entries),
+            "entries": shown,
+            "total": total,
+            "demo_total": demo_total,
+            "query": query,
+            "sort": sort,
+            "sort_choices": SORT_CHOICES,
+        },
+    )
 
 
 @login_required
