@@ -17,9 +17,118 @@
     {% if is_owner and listing.status == "open" %}
       <form method="post" action="{% url 'trading:close' listing.pk %}" class="close-form">
         {% csrf_token %}
-        <p>Closing takes this listing down for good. If you still have a free copy, you can list the card again later as a new listing.</p>
+        <p>Closing takes this listing down for good and declines its pending offers. If you still have a free copy, you can list the card again later as a new listing.</p>
         <button type="submit" class="btn btn-secondary">Close this listing</button>
       </form>
     {% endif %}
   </section>
+
+  {% if is_owner %}
+    <section aria-labelledby="offers-heading" class="offers">
+      <h2 id="offers-heading">Pending offers</h2>
+      {% if pending_offers %}
+        {# Each offer shows only the offered card, its grade and the maker's username. #}
+        <ul class="offer-list">
+          {% for offer in pending_offers %}
+            <li class="paper-panel offer-card" id="offer-{{ offer.pk }}">
+              {% include "collection/includes/card_summary.html" with card=offer.variant %}
+              <div class="offer-meta">
+                <p><strong>Grade:</strong> {{ offer.grade_label }}</p>
+                <p><strong>Offered by:</strong> {{ offer.maker.username }}</p>
+                <p><strong>Status:</strong> <span class="stamp">{{ offer.status_label }}</span></p>
+                <form method="post" action="{% url 'trading:decline_offer' offer.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-secondary">Decline<span class="visually-hidden"> {{ offer.maker.username }}'s offer of {{ offer.variant.name }} ({{ offer.grade_label }})</span></button>
+                </form>
+                <p class="offer-note">Accepting offers arrives in a later version.</p>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No pending offers on this listing.</p>
+      {% endif %}
+    </section>
+  {% elif listing.status == "open" %}
+    <section aria-labelledby="your-offer-heading" class="offers">
+      <h2 id="your-offer-heading">Your offer</h2>
+      {% if my_offer %}
+        {# The same card layout the owner sees under Pending offers. #}
+        <div class="paper-panel offer-card my-offer" id="my-pending-offer">
+          {% include "collection/includes/card_summary.html" with card=my_offer.variant %}
+          <div class="offer-meta">
+            <p><strong>Grade:</strong> {{ my_offer.grade_label }}</p>
+            <p><strong>Status:</strong> <span class="stamp">{{ my_offer.status_label }}</span></p>
+            <form method="post" action="{% url 'trading:withdraw_offer' my_offer.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-secondary">Withdraw your offer</button>
+            </form>
+            <p class="offer-note">You can have one pending offer on a listing. Withdraw it to offer a different card.</p>
+          </div>
+        </div>
+      {% else %}
+        {% if declined_offer %}
+          {# Shown only to the collector who made the offer: the view looks up the signed-in collector's own offers. #}
+          <p class="notice declined-notice">{{ listing.owner.username }} declined your offer of {{ declined_offer.variant.name }} ({{ declined_offer.grade_label }}).{% if picker.has_any %} You can make a new offer below.{% endif %}</p>
+        {% endif %}
+        {% if picker.has_any %}
+          {# Searching and choosing are GET requests and write nothing. Only Make offer submits. #}
+          <form method="get" action="{% url 'trading:detail' listing.pk %}#your-offer-heading" class="paper-panel offer-search" role="search">
+            <div class="field">
+              <label for="offer-q">Search your cards to offer</label>
+              <input type="search" name="offer_q" value="{{ picker.query }}" id="offer-q" maxlength="100"
+                     placeholder="Card name or number">
+            </div>
+            {% if picker.picked %}<input type="hidden" name="pick" value="{{ picker.picked.pk }}">{% endif %}
+            <button type="submit" class="btn">Search</button>
+            <p class="offer-note">Only your own cards with at least one free copy are shown.</p>
+          </form>
+
+          {% if picker.query %}
+            {% if picker.results %}
+              <p class="result-count">{% if picker.more %}Showing the first {{ picker.results|length }} of {{ picker.total }} matches for “{{ picker.query }}”. Refine your search to narrow them down.{% else %}{{ picker.total }} match{{ picker.total|pluralize:"es" }} for “{{ picker.query }}”.{% endif %}</p>
+              <ul class="offer-results">
+                {% for entry in picker.results %}
+                  <li class="paper-panel offer-result{% if entry.pk == picker.picked.pk %} is-picked{% endif %}" id="offer-result-{{ entry.pk }}">
+                    <span class="offer-result-name">{{ entry.variant.name }}</span>
+                    <span>{{ entry.variant.number }} · {{ entry.variant.set_name|default:"Unknown set" }} · {{ entry.variant.rarity|default:"Unknown rarity" }} · {{ entry.variant.finish|default:"Unknown finish" }}</span>
+                    <span><strong>{{ entry.grade_label }}</strong> · {{ entry.free }} free</span>
+                    {% if entry.pk == picker.picked.pk %}
+                      <span class="stamp" aria-current="true">Chosen</span>
+                    {% else %}
+                      <a class="btn btn-secondary btn-small" href="?offer_q={{ picker.query|urlencode }}&amp;pick={{ entry.pk }}#your-offer-heading">Choose<span class="visually-hidden"> {{ entry.variant.name }} ({{ entry.grade_label }})</span></a>
+                    {% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="notice">None of your cards with a free copy match “{{ picker.query }}”. Check the name or number and search again.</p>
+            {% endif %}
+          {% elif not picker.picked %}
+            <p>Search by card name or number, then choose the card to offer.</p>
+          {% endif %}
+
+          {% if picker.picked %}
+            <form method="post" action="{% url 'trading:make_offer' listing.pk %}" class="paper-panel offer-form">
+              {% csrf_token %}
+              <input type="hidden" name="entry" value="{{ picker.picked.pk }}">
+              <h3 class="preview-heading">The card you're offering</h3>
+              {# The same card layout the owner sees under Pending offers. #}
+              <div class="offer-card offer-preview" id="offer-preview">
+                {% include "collection/includes/card_summary.html" with card=picker.picked.variant %}
+                <div class="offer-meta">
+                  <p><strong>Grade:</strong> {{ picker.picked.grade_label }}</p>
+                  <p>{{ picker.picked.free }} free</p>
+                </div>
+              </div>
+              <p class="offer-note">{{ listing.owner.username }} will see only the card you offer, its grade and your username. Making an offer doesn't reserve your copy. To offer a different card, choose another result.</p>
+              <button type="submit" class="btn">Make offer</button>
+            </form>
+          {% endif %}
+        {% else %}
+          <p>You have no card with a free copy to offer. Add one from <a href="{% url 'collection:index' %}">My Collection</a>.</p>
+        {% endif %}
+      {% endif %}
+    </section>
+  {% endif %}
 {% endblock %}

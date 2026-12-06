@@ -270,7 +270,7 @@ def remove(request, pk):
 
     count = form.cleaned_data["count"]
     try:
-        entry, remaining, listings_closed = remove_copies(request.user, pk, count)
+        entry, remaining, listings_closed, offers_closed = remove_copies(request.user, pk, count)
     except CollectionEntry.DoesNotExist:
         raise Http404("No such entry in your collection.") from None
     except NotEnoughFreeCopies as refusal:
@@ -285,6 +285,14 @@ def remove(request, pk):
         if listings_closed:
             # Only when a listing actually closed.
             gone += " Your listing for it has closed: card no longer available."
+        if offers_closed == 1:
+            # Only the collector's own offers made with this card.
+            gone += " Your pending offer with it has closed: card no longer available."
+        elif offers_closed:
+            gone += (
+                f" Your {offers_closed} pending offers with it have closed: "
+                "card no longer available."
+            )
         messages.success(request, gone)
     return redirect("collection:index")
 

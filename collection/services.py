@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from catalog.models import CardVariant
 from catalog.pricing import save_confirmed_price
-from trading.services import close_listings_for_lost_entry
+from trading.services import close_for_lost_entry
 
 from .availability import free_copies
 from .models import CollectionEntry
@@ -29,12 +29,13 @@ def remove_copies(owner, entry_pk, count):
     Refuses more than the entry's free copies. The free-copy check, the
     decrement and the deletion at zero happen in one atomic block (an IMMEDIATE
     transaction on SQLite, so the write lock is held before anything is read).
-    When the last copy goes, the entry's open listing closes as "card no longer
-    available" in the same transaction, before the entry is deleted. Removing
-    one of several copies leaves the listing open.
+    When the last copy goes, the entry's open listing, the pending offers on it,
+    and the owner's pending offers made with the entry all close as "card no
+    longer available" in the same transaction, before the entry is deleted.
+    Removing one of several copies leaves them all as they were.
     Raises CollectionEntry.DoesNotExist when the owner has no such entry.
-    Returns (entry, remaining quantity, listings closed); a remaining quantity
-    of 0 means the entry was deleted.
+    Returns (entry, remaining quantity, listings closed, own offers closed); a
+    remaining quantity of 0 means the entry was deleted.
     """
     entry = CollectionEntry.objects.select_related("variant").get(pk=entry_pk, owner=owner)
     free = free_copies(entry)
@@ -50,11 +51,11 @@ def remove_copies(owner, entry_pk, count):
         raise NotEnoughFreeCopies(entry, count, free_copies(entry))
 
     entry.refresh_from_db(fields=["quantity"])
-    listings_closed = 0
+    listings_closed = offers_closed = 0
     if entry.quantity == 0:
-        listings_closed = close_listings_for_lost_entry(entry)
+        listings_closed, offers_closed = close_for_lost_entry(entry)
         CollectionEntry.objects.filter(pk=entry.pk, quantity=0).delete()
-    return entry, entry.quantity, listings_closed
+    return entry, entry.quantity, listings_closed, offers_closed
 
 
 @transaction.atomic

@@ -10,7 +10,8 @@
   - **Phase 5: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-05.md](../docs/verification/phase-05.md).
   - **Phase 6: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-06.md](../docs/verification/phase-06.md).
   - **Phase 7: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-07.md](../docs/verification/phase-07.md).
-  - **Next: Phase 8.**
+  - **Phase 8: complete** (2026-12-06). The user verified it in the browser in demo mode, after two rounds of changes they asked for. See [docs/verification/phase-08.md](../docs/verification/phase-08.md).
+  - **Next: Phase 9.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -65,6 +66,7 @@ Durable decisions that apply across all phases:
   - `/collection/<pk>/remove/` (added in Phase 4, POST only)
   - `/listings/`, `/listings/<pk>/`
   - `/listings/new/` and `/listings/<pk>/close/` (added in Phase 7, POST only)
+  - `/listings/<pk>/offer/`, `/listings/offers/<pk>/withdraw/` and `/listings/offers/<pk>/decline/` (added in Phase 8, POST only)
   - `/trades/<pk>/`
   - Every state change is a POST with CSRF protection.
 - **Auth and authorization:**
@@ -389,24 +391,35 @@ The `trading` app's `Listing` model. An owner can list any entry with a free cop
 
 The `Offer` model. A collector can offer one of their own entries that has a free copy on someone else's listing, with one pending offer per collector per listing. Offering on your own listing is blocked. The offer maker can withdraw a pending offer. The listing owner sees only the offered card, its grade and the offer maker's username, and can decline. Closing a listing declines its pending offers with "the owner closed this listing". Phase 7's last-copy rule now also covers pending offers. When a collector removes their last copy of an entry, the pending offers that depend on it close as "card no longer available", and its open listing closes as before.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-08.md](../docs/verification/phase-08.md).
+
+- **Pending offers reserve nothing** (user). Copies are reserved only on acceptance (Phase 9).
+- **The last copy closes offers in both directions** (user): the collector's own pending offers made with the card, and other collectors' pending offers on its listing, all as "card no longer available". The removal message counts only the collector's own offers.
+- **Services in `trading/services.py`:** `make_offer()` (maker-scoped entry lookup and open-listing check in the same transaction as the insert), `withdraw_offer()` and `decline_offer()` (role-scoped, conditional updates from pending), and `close_for_lost_entry()`, which replaces `close_listings_for_lost_entry()`. `close_listing()` declines pending offers in its transaction.
+- **Database rule:** one pending offer per maker per listing.
+- **New URLs:** `/listings/<pk>/offer/`, `/listings/offers/<pk>/withdraw/` and `/listings/offers/<pk>/decline/`, POST only.
+- **Changes the user asked for after browser checks:** the offer maker sees "<owner> declined your offer of …" on the listing page (visible only to them); offers are shown in the owner's Pending offers card layout; and the Make offer dropdown became a server-side search of the collector's own cards with a free copy (at most 8 results, with a refine message), where choosing a result shows the full card preview and only Make offer submits.
+- **"Your offers"** on `/listings/` shows each of the collector's offers with its status in words, and "Your listings" shows pending-offer counts.
+
 ### Automated checks
 
-- [ ] An offer needs a free copy.
-- [ ] Offering on your own listing is blocked.
-- [ ] A second pending offer on the same listing is blocked.
-- [ ] Withdraw is allowed only for the offer maker. Decline is allowed only for the listing owner.
-- [ ] Each status change uses a conditional update from pending.
-- [ ] Closing a listing declines its pending offers with the right note.
-- [ ] Removing the last copy closes the pending offers that depend on it as "card no longer available". Removing one of several copies leaves them pending.
-- [ ] The Phase 7 listing rule still holds when the same entry is both listed and offered: removing its last copy closes both the listing and the offers.
-- [ ] The owner's view of an offer shows only the offered card, its grade and the offer maker's username.
+- [x] An offer needs a free copy.
+- [x] Offering on your own listing is blocked.
+- [x] A second pending offer on the same listing is blocked.
+- [x] Withdraw is allowed only for the offer maker. Decline is allowed only for the listing owner.
+- [x] Each status change uses a conditional update from pending.
+- [x] Closing a listing declines its pending offers with the right note.
+- [x] Removing the last copy closes the pending offers that depend on it as "card no longer available". Removing one of several copies leaves them pending.
+- [x] The Phase 7 listing rule still holds when the same entry is both listed and offered: removing its last copy closes both the listing and the offers.
+- [x] The owner's view of an offer shows only the offered card, its grade and the offer maker's username.
 
 ### Browser verification
 
-- [ ] As B, make an offer on A's listing. Try a second offer on that listing, and an offer on one of B's own listings, and check that both are blocked.
-- [ ] As B, withdraw the offer and make a new one. As A, decline it.
-- [ ] As A, close a listing that has a pending offer. As B, check for the "owner closed this listing" note.
-- [ ] As B, list a card and also offer it on A's listing, then remove your last copy. Check that the offer shows "card no longer available" to both of you, and that B's own listing has closed too.
+- [x] As B, make an offer on A's listing. Try a second offer on that listing, and an offer on one of B's own listings, and check that both are blocked.
+- [x] As B, withdraw the offer and make a new one. As A, decline it.
+- [x] As A, close a listing that has a pending offer. As B, check for the "owner closed this listing" note.
+- [x] As B, list a card and also offer it on A's listing, then remove your last copy. Check that the offer shows "card no longer available" to both of you, and that B's own listing has closed too.
+- [x] **Added after the user's review:** the decline note shows only to the offer maker; the card preview; the offer search, with its result limit and two grades of the same card.
 
 ---
 

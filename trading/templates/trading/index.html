@@ -42,11 +42,36 @@
             <a href="{% url 'trading:detail' listing.pk %}">{{ listing.variant.name }}</a>
             <span>{{ listing.variant.number }} · {{ listing.grade_label }}</span>
             <span class="stamp">{{ listing.status_label }}</span>
+            {% if listing.pending_count %}<span>{{ listing.pending_count }} pending offer{{ listing.pending_count|pluralize }}</span>{% endif %}
           </li>
         {% endfor %}
       </ul>
     {% else %}
       <p>You haven't listed any cards. Use <strong>List for trade</strong> on a card in <a href="{% url 'collection:index' %}">My Collection</a>.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="offers-heading" class="my-listings">
+    <h2 id="offers-heading">Your offers</h2>
+    {% if my_offers %}
+      <ul class="my-listing-list">
+        {% for offer in my_offers %}
+          <li class="paper-panel my-listing my-offer" id="my-offer-{{ offer.pk }}">
+            <span>Your <strong>{{ offer.variant.name }}</strong> ({{ offer.grade_label }})
+              for {% if offer.listing.status == "open" %}<a href="{% url 'trading:detail' offer.listing.pk %}">{{ offer.listing.variant.name }}</a>{% else %}{{ offer.listing.variant.name }}{% endif %}
+              ({{ offer.listing.grade_label }}) from {{ offer.listing.owner.username }}</span>
+            <span class="stamp">{{ offer.status_label }}</span>
+            {% if offer.status == "pending" %}
+              <form method="post" action="{% url 'trading:withdraw_offer' offer.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary">Withdraw<span class="visually-hidden"> your offer of {{ offer.variant.name }} ({{ offer.grade_label }})</span></button>
+              </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>You haven't made any offers. Open a listing above to offer one of your cards.</p>
     {% endif %}
   </section>
 {% endblock %}

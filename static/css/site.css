@@ -354,3 +354,22 @@ a.btn { text-decoration: none; display: inline-block; }
 .list-form { margin: 8px 0 0; }
 .poster .list-form { display: flex; justify-content: center; }
 .poster .listing-link { margin-top: 6px; }
+
+/* Phase 8: offers */
+.offers { margin-top: 24px; max-width: 720px; }
+.offer-list { list-style: none; padding: 0; display: grid; gap: 16px; }
+.offer-card { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+.offer-meta p, .my-offer p, .offer-form p { margin: 4px 0; }
+.offer-meta form, .my-offer form { margin: 8px 0; }
+.offer-note { color: var(--muted); }
+.offer-form select { max-width: 100%; }
+.my-listing form { margin: 0; }
+.preview-heading { font-size: 1rem; margin: 12px 0 8px; }
+.offer-preview { margin-bottom: 8px; }
+.offer-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.offer-search .offer-note { flex-basis: 100%; }
+.offer-results { list-style: none; padding: 0; display: grid; gap: 8px; }
+.offer-result { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 12px; }
+.offer-result-name { font-weight: bold; }
+.offer-result.is-picked { border: 2px solid var(--ink); }
+.declined-notice { margin-bottom: 12px; }

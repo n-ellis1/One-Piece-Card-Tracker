@@ -88,3 +88,88 @@ class Listing(models.Model):
         if self.status == self.CLOSED:
             return "Closed by the owner"
         return self.get_status_display()
+
+
+class Offer(models.Model):
+    """One collector's offer of one copy of their own card for a listed card.
+
+    Like a listing, the offer keeps its own printing, grade and maker, so it
+    stays readable after the offered collection entry is deleted. A pending
+    offer reserves nothing: copies are reserved only when an offer is accepted
+    (Phase 9).
+    """
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    WITHDRAWN = "withdrawn"
+    CLOSED = "closed"
+    STATUS_CHOICES = [
+        (PENDING, "Pending"),
+        (ACCEPTED, "Accepted"),
+        (DECLINED, "Declined"),
+        (WITHDRAWN, "Withdrawn"),
+        (CLOSED, "Closed: card no longer available"),
+    ]
+
+    OWNER_DECLINED = "owner_declined"
+    LISTING_CLOSED = "listing_closed"
+    ACCEPTED_ANOTHER = "accepted_another"
+    DECLINE_REASON_CHOICES = [
+        (OWNER_DECLINED, "Declined by the owner"),
+        (LISTING_CLOSED, "Declined: the owner closed this listing"),
+        (ACCEPTED_ANOTHER, "Declined: the owner accepted another offer"),
+    ]
+
+    listing = models.ForeignKey(Listing, on_delete=models.CASCADE, related_name="offers")
+    maker = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="offers"
+    )
+    variant = models.ForeignKey(CardVariant, on_delete=models.PROTECT, related_name="offers")
+    grading_company = models.CharField(max_length=10, choices=COMPANY_CHOICES, default=UNGRADED)
+    grade = models.CharField(max_length=4, blank=True, default="")
+    entry = models.ForeignKey(
+        CollectionEntry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="offers",
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING)
+    decline_reason = models.CharField(
+        max_length=20, choices=DECLINE_REASON_CHOICES, blank=True, default=""
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            # One pending offer per collector per listing (PRD story 62).
+            models.UniqueConstraint(
+                fields=["listing", "maker"],
+                condition=models.Q(status="pending"),
+                name="one_pending_offer_per_maker_per_listing",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(grading_company=UNGRADED, grade="")
+                    | (~models.Q(grading_company=UNGRADED) & ~models.Q(grade=""))
+                ),
+                name="offer_grade_matches_company",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.maker} · {self.variant.name} · {self.grade_label} · {self.status}"
+
+    @property
+    def grade_label(self):
+        return grade_label(self.grading_company, self.grade)
+
+    @property
+    def status_label(self):
+        """The status in words, including the decline note."""
+        if self.status == self.DECLINED and self.decline_reason:
+            return self.get_decline_reason_display()
+        return self.get_status_display()

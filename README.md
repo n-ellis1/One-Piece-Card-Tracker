@@ -2,7 +2,7 @@
 
 A Django web app where each collector keeps a private collection of exact One Piece Card Game printings and can trade one copy for one copy with other collectors.
 
-**Status:** Phases 1 to 7 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
+**Status:** Phases 1 to 8 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
 
 Each card has a private detail page with its printing, grade, quantity and price estimate, showing the price's source and date. Graded copies show "No graded estimate available" and never borrow the Ungraded price. My Collection shows saved prices and works when a pricing provider is down.
 
@@ -13,7 +13,9 @@ My Collection is a grid of Wanted Posters, one per entry, each with its own worn
 
 **Listings:** a collector can list any card they own with a free copy for a one-for-one trade, even their only copy, using **List for trade** on its poster or card detail page. Each collection entry can have one open listing at a time, and its poster then links to it. **Listings** in the header shows every collector's open listings, searchable by card name or number. Each shows only the listed card, its grade and the owner's username. Under "Your listings", a collector sees their own listings and their status. The owner can close a listing, and it stays closed; listing the card again creates a new listing. Removing the last copy of a listed card closes its listing as "card no longer available". Removing one of several copies leaves it open.
 
-Offers and trades come in later phases.
+**Offers:** on another collector's open listing, a collector can offer one copy of one of their own cards with a free copy. Under "Your offer", they search their own cards by name or number (at most 8 results at a time, each with its printing, grade and free copies), choose one to see its full card preview, and click **Make offer**. Each collector can have one pending offer per listing. Making an offer doesn't reserve the copy. The offer maker can withdraw a pending offer. The listing owner sees each pending offer's card, grade and the maker's username, nothing else from the maker's collection, and can decline it. A declined offer maker sees "<owner> declined your offer of …" on that listing, and only they see it. Closing a listing declines its pending offers with "the owner closed this listing". Removing the last copy of a card closes its listing, the offers made with it, and the offers on its listing as "card no longer available". "Your offers" on the Listings page shows each offer's status in words.
+
+Accepting offers and trades come in later phases.
 
 ## Setup
 
@@ -82,7 +84,7 @@ uv run ruff format --check .
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -98,5 +100,6 @@ uv run ruff format --check .
 - Live catalog images show a placeholder until image permissions are settled. Demo cards use self-made mock images.
 - In demo mode every price is demo data, so the real collection value always reads "No estimate available" and the labelled demo estimate shows instead. A real total needs live TCG API prices.
 - The reserved and available badges on each poster show "0 reserved" until trading arrives (Phase 9). Until then every copy is free, so List for trade is never hidden for lack of a free copy.
-- Listings can't take offers yet. Offers arrive in Phase 8.
+- Offers can't be accepted yet; the listing owner can only decline. Accepting and reserving copies arrive in Phase 9.
+- A pending offer doesn't reserve its copy, so the same copy can be offered on several listings at once.
 - Signed-in collectors only: visitors who aren't signed in can't browse listings.

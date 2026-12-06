@@ -28,6 +28,520 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 8: offers, the decline note, card previews and the offer search
+
+### Transcript
+
+- **User messages:** copied word for word. Messages 1, 7 and 8 were pasted in. The others appear as typed. Message 6 begins with the interruption marker Claude Code recorded when the user dismissed a tool call.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`. After message 6, Claude asked its question again in a question dialog, which isn't a reply; it's summarized where it happened.
+- **Not included:** the final checks, staging, the secret scan, the commit and push, and Claude's final report, because this entry was written before them.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 8 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 8
+>
+> Read HANDOFF.md and pick up with offers. Let me offer one of my own
+> available cards on another collector’s open listing. Keep it to one
+> pending offer per collector per listing. I should be able to withdraw
+> my own offer, and the listing owner should be able to decline it.
+>
+> Follow the plan for what each person can see and what happens to pending
+> offers when a listing closes or someone removes their last copy. Leave
+> accepting offers and reserving copies for Phase 9.
+>
+> Pause after each expected TDD failure so I can review it before you
+> write the fix. Run the five checks and give me the browser steps.
+> Wait for my approval before marking the phase complete, committing,
+> or pushing.
+
+**Claude** (between tool calls):
+
+I've read the handoff, plan and Phase 7 trading code. Next I'll look at the collection views and test helpers so I can propose the TDD behaviours.
+
+**Claude:**
+
+I've read the handoff, the PRD, the Phase 8 plan, the Phase 7 code and its verification notes. Before I write any code, here's the design and the TDD behaviours for your approval.
+
+## Proposed design
+
+**Model:** `Offer` in `trading`. It stores:
+- `listing` (FK) and `maker` (FK)
+- its own `variant`, `grading_company` and `grade`
+- a nullable `entry` link, cleared when the entry is deleted
+- `status`: pending, accepted, declined, withdrawn or closed
+- `decline_reason`: owner declined, listing closed, or (in Phase 9) accepted another offer
+- `created_at` and `resolved_at`
+
+There are two database rules: one **pending** offer per maker per listing, and the grade must match the company.
+
+**Services** in `trading/services.py`, refusals raising `OfferRefused`:
+- `make_offer(maker, listing_pk, entry_pk)`: one transaction. It looks up the maker's own entry, refuses if the listing isn't open, if it's your own listing, if the entry has no free copy, or if you already have a pending offer on this listing, then inserts the offer.
+- `withdraw_offer(maker, offer_pk)` and `decline_offer(owner, offer_pk)`: an owner-scoped lookup, then a conditional update from pending. If nothing changed, it says so and changes nothing.
+- `close_listing()` also declines that listing's pending offers in the same transaction, with the note "the owner closed this listing".
+- `remove_copies()` at quantity 0 closes the pending offers that offered that entry as "card no longer available", alongside its listing.
+
+**URLs** (all POST only, CSRF-protected, and a 404 for anyone without the right role):
+- `/listings/<pk>/offer/`: make an offer
+- `/listings/offers/<pk>/withdraw/`
+- `/listings/offers/<pk>/decline/`
+
+**Pages:**
+- **Listing detail, for another collector:** a form to offer one of your own entries with a free copy, or the status of your pending offer with a Withdraw button.
+- **Listing detail, for the owner:** each pending offer shows only the offered card, its grade and the maker's username, with Decline.
+- **Listings page:** a new "Your offers" section shows each of your offers, the listing it's on, and its status in words with the note, such as "Declined: the owner closed this listing".
+
+**One decision for you:** when a listing closes because its **owner** removed their last copy, other collectors' pending offers on it can't stay pending. I propose closing them as **"card no longer available"**. That's the last-copy rule seen from the offer maker's side. The alternative is declining them with a different note.
+
+## TDD behaviours (at most three)
+
+1. **Making an offer:** it needs a free copy of one of your own entries, it's blocked on your own listing, and a second pending offer on the same listing is refused. These are the rules that stop bad offers from being created, and the test can check exactly what gets written.
+2. **Withdraw and decline:** only the maker can withdraw and only the listing owner can decline. Each is a conditional update from pending, so a repeat or crossed action changes nothing. These role checks and status changes are what Phase 9 builds on.
+3. **The last-copy rule with an entry that is both listed and offered:** removing one of several copies leaves the listing and the offer as they were. Removing the last copy closes both as "card no longer available". This joins the collection and trading code in one transaction, and the plan names it explicitly.
+
+Closing a listing declining its pending offers, the privacy of the owner's view, and the access checks will get normal tests.
+
+As you asked, I'll stop at each failing test for your review before writing its fix. Do you approve these three behaviours and the design, including the "card no longer available" choice?
+
+**2. User:**
+
+> Yep, go ahead with the design and all three tests. If I remove the last copy of a card I’ve listed and offered elsewhere, close both the offers I made with that card and the offers other people made on its listing. Use “card no longer available” in both cases. If I remove one of several copies, leave the listing and offers alone. Pending offers shouldn’t reserve copies. Start with the first test, show me the expected failure, and wait before writing the fix.
+
+**Claude** (between tool calls):
+
+Approved. I'll build the scaffolding first: the `Offer` model, its migration, and a stub view and URL for making an offer. That way the first test fails on an assertion, not on a missing name.
+
+**Claude** (between tool calls):
+
+Now the first test. It uses a shared base class with no tests of its own, as the handoff recommends.
+
+**Claude:**
+
+## RED 1: making an offer
+
+**Test:** `trading/tests.py`, `MakeOfferTests.test_an_offer_needs_a_free_copy_of_your_own_card_on_someone_elses_listing_once`
+
+**Scaffolding added first:**
+- the `Offer` model and migration `trading/0002_offer.py`, with the one-pending-offer-per-maker-per-listing and grade rules
+- a stub `/listings/<pk>/offer/` view that only redirects
+
+**What the test does:** Nami lists one Ungraded Captain Redbeard. Usopp has one Ungraded Sniper King.
+
+1. Usopp offers his Sniper King. The test expects "Offered Sniper King (Ungraded) for Captain Redbeard (Ungraded)." and one pending `Offer` with its own listing, maker, printing, grade and entry link.
+2. Usopp tries a second offer on the same listing with a different card, a PSA 9 Sniper King. The test expects "You already have a pending offer on this listing. Withdraw it to make a different offer. Nothing was offered." and still one offer.
+3. Nami tries to offer on her own listing. The test expects "You can't make an offer on your own listing. Nothing was offered." and still one offer.
+4. Usopp offers on a different listing of Nami's, with `free_copies` patched to 0, as Phase 7 did, because reservations don't exist until Phase 9. The test expects "Sniper King (PSA 9) has no free copy to offer. Nothing was offered." and no offer on that listing.
+
+**Why it fails:** the stub writes nothing and sets no message, so step 1 fails on its assertion: `'Offered Sniper King (Ungraded) for Captain Redbeard (Ungraded).' not found in []`.
+
+**What passing will prove:** an offer is created only from the maker's own entry with a free copy, on another collector's open listing, at most once while pending. It also proves the offer keeps its own copy of the printing and grade for history. A pending offer still reserves nothing, as you asked: `free_copies()` isn't changed.
+
+Should I write the fix, or do you want to change the test first?
+
+**3. User:**
+
+> Yep, write the fix. Look up the offered entry under the signed-in maker, and check that the listing is open in the same transaction that creates the offer. In the remaining tests, verify that offering someone else’s entry or offering on a closed listing creates nothing. Rerun the suite, then pause at the expected RED for withdraw and decline.
+
+**Claude** (between tool calls):
+
+I'll write the fix: a `make_offer()` service, and the view that calls it.
+
+**Claude** (between tool calls):
+
+Test 1 passes, and so does the full suite (143 tests). Next are the two checks you asked for: offering someone else's entry, and offering on a closed listing. Both must create nothing.
+
+**Claude** (between tool calls):
+
+Those 5 pass. Now the scaffolding for withdraw and decline: their URLs, and stub views that only redirect.
+
+**Claude:**
+
+## GREEN 1: making an offer
+
+**What made it pass:**
+- **`make_offer(maker, listing_pk, entry_pk)` in `trading/services.py`:** in one transaction, it looks up the entry by both its pk and the signed-in maker, then loads the listing. It refuses if the listing isn't open, if the listing is the maker's own, if the entry has no free copy, or if the maker already has a pending offer on this listing. Then it inserts the offer with its own copy of the printing and grade. If two requests overlap, the database's one-pending-offer rule turns into the same "already have a pending offer" refusal.
+- **The view:** another collector's entry, a missing entry, a missing listing or a malformed id is a 404. A refusal shows its message.
+
+I think this implements the behaviour, not just the test. Nothing in the service is shaped around the test. A pending offer still reserves nothing, because `free_copies()` is unchanged.
+
+**Extra tests you asked for, all passing (5 in `MakeOfferAccessTests`):**
+- Offering someone else's entry, a missing entry, a malformed id or on a missing listing is a 404 and creates nothing.
+- Offering on a closed listing is refused with "That listing is no longer open. Nothing was offered." and creates nothing.
+- Making an offer is POST only, needs a CSRF token and needs sign-in.
+- A graded entry is offered at its grade.
+
+The full suite passed at 143 tests before these 5 were added.
+
+## RED 2: withdraw and decline
+
+**Test:** `trading/tests.py`, `WithdrawAndDeclineTests.test_only_the_maker_withdraws_only_the_owner_declines_and_only_from_pending`
+
+**Scaffolding added first:** the POST-only URLs `/listings/offers/<pk>/withdraw/` and `/listings/offers/<pk>/decline/`, with stub views that only redirect.
+
+**What the test does:** Usopp offers his Sniper King on Nami's listing.
+
+1. **Wrong roles get a 404** and the offer stays pending. Nami can't withdraw, Usopp can't decline, and a third collector, Zoro, can do neither.
+2. **Nami declines.** The test expects "Declined usopp's offer of Sniper King (Ungraded).", the status declined with the reason "owner declined", and a `resolved_at` time.
+3. **A repeat decline by Nami, and a late withdraw by Usopp,** each get "That offer is no longer pending. Nothing changed." The status, reason and `resolved_at` are all unchanged.
+4. **Usopp offers again,** which is allowed because nothing is pending now, then withdraws. The test expects "Withdrew your offer of Sniper King (Ungraded) for Captain Redbeard (Ungraded)." and the status withdrawn with a `resolved_at` time.
+5. **Nami can't decline the withdrawn offer:** she gets the "no longer pending" message, and the status stays withdrawn.
+
+**Why it fails:** the stubs redirect everyone. All four role checks fail with `302 != 404`, and Nami's decline fails with `"Declined usopp's offer of Sniper King (Ungraded)." not found in []`.
+
+**What passing will prove:**
+- Withdraw is scoped to the offer maker, and decline to the listing owner.
+- Both are conditional updates from pending, so a repeat or crossed action changes nothing.
+- Once an offer is no longer pending, the maker can make a new one.
+
+Should I write the fix, or do you want to change the test first?
+
+**4. User:**
+
+> Yep, write the fix. Only the maker can withdraw, and only the listing owner can decline. Only pending offers can change. Rerun the test and the full suite, then pause at the expected RED for the last-copy removal rule.
+
+**Claude** (between tool calls):
+
+## GREEN 2: withdraw and decline
+
+**What made it pass:**
+- **`withdraw_offer(maker, offer_pk)`** looks the offer up by its pk and `maker`. **`decline_offer(owner, offer_pk)`** looks it up by its pk and `listing__owner`. Anyone without that role doesn't find the offer, and the view turns that into a 404.
+- **Each is a conditional update from pending,** with the role repeated in the filter. If no row changed, the request stops with "That offer is no longer pending. Nothing changed." and nothing is written.
+
+The test passes, and so does the full suite (149 tests). I think this implements the behaviour, not just the test: only the maker can withdraw, only the listing owner can decline, and only a pending offer can change.
+
+Now I'll write the third test, the last-copy rule. It needs no new scaffolding, because the removal flow already exists.
+
+**Claude:**
+
+## RED 3: the last-copy rule
+
+**Test:** `trading/tests.py`, `LastCopyOfferTests.test_the_last_copy_closes_the_listing_and_every_pending_offer_that_needs_it`. No new scaffolding was needed.
+
+**Setup:**
+- Usopp's Ungraded Sniper King has **2 copies**. He has listed it, and also offered it on Nami's listing (the outgoing offer).
+- Zoro has offered one of his cards on Usopp's listing (the incoming offer).
+- **Control cases:** Usopp has also offered a different card on a second listing of Nami's, and Nami's first listing is open.
+
+**What the test checks:**
+
+1. **One of two copies removed:** the message is "Removed 1 copy of Sniper King (Ungraded). You now have 1." Usopp's listing, both offers, the unrelated offer and Nami's listing are all unchanged.
+2. **The last copy removed:**
+   - the entry is deleted
+   - Usopp's listing closes as "card no longer available"
+   - **his outgoing offer and Zoro's incoming offer both close**, with the label "Closed: card no longer available" and a `resolved_at` time
+   - Usopp's offer with the other card stays pending, and Nami's listing stays open
+   - the closed outgoing offer still shows Sniper King (Ungraded) after the entry is gone
+3. **The removal message** adds one sentence for each thing that actually closed: "…Your listing for it has closed: card no longer available. Your pending offer with it has closed: card no longer available." **The second sentence is new wording.** It follows the Phase 7 pattern, and it reads "Your 2 pending offers with it have closed…" when more than one closed. Tell me if you'd prefer different wording.
+
+**Why it fails:** step 1 passes, and in step 2 the listing already closes because of Phase 7. Both offers stay pending, though: `['closed', 'pending', 'pending', 'pending', 'open'] != ['closed', 'closed', 'closed', 'pending', 'open']`.
+
+**What passing will prove:** in the removal transaction, losing the last copy closes every pending offer that needs that copy, whether the collector made it with the card or someone else made it on the card's listing. Removing one of several copies changes nothing, and pending offers still reserve nothing.
+
+Should I write the fix, or do you want to change the test first?
+
+**5. User:**
+
+> Yep, write the fix. Close both the outgoing and incoming pending offers in the same transaction as the last-copy removal. Leave unrelated offers alone, and count only my outgoing offers in the “Your pending offers” message. Rerun the full suite, finish the remaining Phase 8 tests, and run the five checks. Then give me the browser steps and wait for my approval before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll write the fix: one service that closes the listing, the incoming offers on it and the outgoing offers made with the card. `remove_copies()` calls it inside its own transaction.
+
+**Claude** (between tool calls):
+
+Test 3 passes, and so does the full suite (150 tests). Now the rest of Phase 8. Closing a listing will decline its pending offers in the same transaction.
+
+**Claude** (between tool calls):
+
+Now the pages. I'll update the listing detail view and template first.
+
+**Claude** (between tool calls):
+
+Next, the Listings page: a pending-offer count under "Your listings", and the new "Your offers" section.
+
+**Claude** (between tool calls):
+
+Now the remaining Phase 8 tests.
+
+**Claude** (between tool calls):
+
+All 45 trading tests pass. Now the five checks.
+
+**6. User:**
+
+> [Request interrupted by user for tool use]
+> I accidentally dismissed your yes/no question. Can you ask it again before continuing?
+
+*(The dismissed call was Claude's read-only `git status --short`. Claude asked again in a question dialog: "All five checks pass (166 tests). Before I give you the browser steps, can I run `git status --short`? It's read-only and lists the changed files, so I can confirm that `ruff format` reformatted only the two Python files it reported and didn't touch PROMPTS.md." The user chose "Yes, run it".)*
+
+**Claude:**
+
+Phase 8 is built and all five checks pass, with 166 tests (up from 142). Nothing is marked complete, committed or pushed.
+
+`git status` shows only Phase 8 files changed, plus the new migration `trading/migrations/0002_offer.py`. `PROMPTS.md` was already modified before this session, and `ruff format` didn't touch it: the two files it reformatted were Python.
+
+## GREEN 3: the last-copy rule
+
+- **The fix:** when you remove the last copy, `trading.services.close_for_lost_entry()` runs inside `remove_copies()`'s transaction, before the entry is deleted. It closes three things as "card no longer available":
+  - the entry's open listing
+  - other people's pending offers on that listing
+  - your own pending offers made with that card
+- **Left alone:** offers you made with other cards, and offers that are already withdrawn or declined.
+- **The removal message** counts only your own offers, as you asked. It reads "Your pending offer with it has closed…" for one and "Your 2 pending offers with it have closed…" for more.
+
+## The rest of Phase 8
+
+- **Closing a listing** now declines its pending offers with "the owner closed this listing", in the same transaction. If the close is refused, nothing is declined.
+- **Listing page, for the owner:** a Pending offers section. Each offer shows only the offered card, its grade and the maker's username, with a Decline button. Accept comes in Phase 9.
+- **Listing page, for anyone else:** a "Make offer" form listing only your own cards that have a free copy. If you already have a pending offer, it shows that offer with "Withdraw your offer" instead.
+- **Listings page:** "Your listings" shows each listing's pending-offer count. A new "Your offers" section shows each of your offers with its status in words ("Pending", "Withdrawn", "Declined by the owner", "Declined: the owner closed this listing", "Closed: card no longer available"), and Withdraw while it's pending.
+- **Admin:** offers are registered in Django admin.
+- **Pending offers reserve nothing:** one copy can be offered on two listings and still be removed.
+
+**Other tests added:**
+- closing a listing declines its pending offers
+- the removal message counts only your own offers
+- pending offers reserve nothing
+- the owner sees only what was offered, and the offer form lists only your free cards
+- "Your offers" and the pending-offer counts
+- the database rules for offers
+- withdraw and decline need POST, CSRF and sign-in, and a missing offer is a 404
+
+## Browser steps (demo mode, three users A, B and C)
+
+Setup: run `uv run python manage.py migrate`, then `uv run python manage.py runserver`. Use a private window for each user, or sign out and in between steps.
+
+1. **Setup:** as A, add one Ungraded Captain Redbeard (OP99-001) and **List for trade**. As B, add Captain Redbeard (Parallel) and one other demo card. As C, add any demo card.
+2. **Make an offer:** as B, open A's listing from Listings. The **Make offer** box lists only B's own cards, each with "(n free)". Offer the Parallel. You should see "Offered Captain Redbeard (Parallel) (Ungraded) for Captain Redbeard (Ungraded)." and "Your offer" with status Pending and a **Withdraw** button, with no form.
+3. **Second offer blocked:** the form is gone while B's offer is pending. If you resubmit from an older open tab, you should get "You already have a pending offer on this listing…".
+4. **Own listing blocked:** as A, your own listing shows **Pending offers** and no Make offer form.
+5. **The owner's view:** as A, the pending offer shows only the Parallel's details, its grade and "Offered by: B". B's other card and any quantities never appear. "Your listings" shows "1 pending offer".
+6. **Withdraw, then decline:** as B, click **Withdraw your offer**. "Your offers" shows it as Withdrawn. Offer again. As A, click **Decline**. As B, "Your offers" shows "Declined by the owner", with no Withdraw button.
+7. **Closing declines:** as B, offer again on A's listing. As A, **Close this listing**. As B, "Your offers" shows "Declined: the owner closed this listing", and the listing name is no longer a link.
+8. **The last copy, both directions:** as B, **List for trade** the Parallel. As A, list a fresh copy of Captain Redbeard. As B, offer the Parallel on A's new listing. As C, offer a card on B's Parallel listing.
+   - As B, if you have 2 copies, removing one leaves the listing and offers alone.
+   - As B, remove the last copy of the Parallel. The message should add "Your listing for it has closed: card no longer available. Your pending offer with it has closed: card no longer available."
+   - B's listing and offer, and C's offer (seen as C in "Your offers"), all show "Closed: card no longer available".
+   - A's listing stays open.
+9. **Access:** as C, B's closed listing URL is a 404.
+
+Tell me how the browser check goes. I'll wait for your approval before writing the verification notes, marking the phase complete, updating PROMPTS.md, committing or pushing.
+
+**7. User** (pasted):
+
+> I found two things I’d like to improve in Phase 8 before we call it done.
+>
+> First, when the listing owner declines an offer, show the offerer a clear message under Your offer the next time they open or refresh that listing. Something like “test3 declined your offer of Captain Redbeard (Parallel) (Ungraded).” Keep the status in Your offers too, and let them make a new offer if the listing is still open. The decline message should only be visible to the person who made that offer.
+>
+> Second, keep the Make offer dropdown, but show a card preview below it that updates when I pick a different card. Use the same layout as the owner’s Pending offers cards, with the image or placeholder, exact printing name, number, set, rarity, finish, and grade. Show the same preview for my own pending offer after I submit it.
+>
+> Add checks for decline-message visibility and the selected printing and grade. Run the five usual checks, then give me the browser steps for these two changes. Wait for my approval before marking Phase 8 complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+Both changes fit the current design. I'll check how the base template loads scripts, since the preview needs a little JavaScript to update when you pick a different card.
+
+**Claude** (between tool calls):
+
+The scan page already uses a small inline script, so I'll follow that pattern. First the view: it looks up the signed-in collector's own latest offer on this listing.
+
+**Claude** (between tool calls):
+
+Now the "Your offer" section of the listing page: the decline note, the preview under the dropdown, and the same card layout for your own pending offer.
+
+**Claude** (between tool calls):
+
+Now the tests: who can see the decline note, and the preview for the selected printing and grade.
+
+**Claude** (between tool calls):
+
+Two failures. Both are test or template details, not behaviour problems:
+
+1. The owner's own "Declined usopp's offer…" success message is still on the owner's next page, so my `NotContains "usopp"` check doesn't fit the owner. I'll keep that check for the third collector only.
+2. The preview script is printed on every listing page, and its text contains `data-offer-preview`. It only needs to be on the page when the dropdown is.
+
+**Claude:**
+
+I've made both changes, and all five checks pass, with 173 tests (up from 166). Nothing is marked complete, committed or pushed.
+
+## 1. The decline note under "Your offer"
+
+- **Who sees it:** after the owner declines, the offer maker sees "test3 declined your offer of Captain Redbeard (Parallel) (Ungraded). You can make a new offer below." under "Your offer" on that listing, with the Make offer form.
+- **Only the maker sees it.** The listing page looks only at the signed-in collector's own offers on that listing, and the owner and other collectors never get it.
+- **It stays until you act.** It shows every time you open or refresh the listing, not just once, as long as your latest offer there is the declined one. A new offer replaces it with your pending offer. If you withdraw a later offer, the old decline isn't shown again.
+- **"Your offers" still shows "Declined by the owner".**
+- **If the owner closes the listing,** offers are declined with "the owner closed this listing", but the listing page is then a 404 for the maker. That note appears only in "Your offers", as before.
+
+## 2. The card preview under the dropdown
+
+- **What it shows:** below the dropdown is "The card you're offering". It uses the owner's Pending offers card layout: image or placeholder, exact printing name, number, set, rarity, finish and grade. It switches when you pick a different card.
+- **How it switches:** every card in the dropdown gets its own preview block. A small inline script, the same approach the Scan page uses, shows only the selected one and leaves out the others. Without JavaScript, only the first card's preview is shown.
+- **After you submit,** your pending offer is shown in the same card layout, with its status and **Withdraw your offer**.
+
+## Tests added (7)
+
+- **Decline-note visibility:**
+  - the maker sees it on repeat visits and can offer again
+  - the owner and a third collector never see it
+  - a withdrawn offer shows no note, and neither does an old decline after a later withdrawn offer
+- **The selected printing and grade:**
+  - each dropdown card's preview shows its own name, number, set, rarity, finish and grade
+  - only the first card is shown at first
+  - the pending offer shows the same card after submitting
+  - the owner sees the same printing and grade that was previewed
+
+**Two corrections while writing them:**
+- The owner's own "Declined usopp's offer" success message showed on their next page, so the "username never shown" check now applies only to the third collector.
+- The preview script is now printed only when the dropdown is on the page.
+
+## Browser steps
+
+Run `uv run python manage.py runserver`. Use the owner (for example test3) and an offer maker, each in their own window.
+
+1. **The preview:** as the maker, open the owner's listing. Below the dropdown, "The card you're offering" shows the first card's image or placeholder, name, number, set, rarity, finish and grade. Pick a different card, including one at another grade if you have one. The preview should change to match it right away, with no page reload.
+2. **The pending offer card:** click **Make offer**. "Your offer" shows the same card layout, with Status Pending and **Withdraw your offer**.
+3. **The owner's matching view:** as the owner, the Pending offers card shows the same printing and grade.
+4. **Decline:** as the owner, click **Decline**.
+5. **The decline note:** as the maker, open or refresh that listing. Under "Your offer" you should see "test3 declined your offer of … (…). You can make a new offer below." with the form and preview. Refresh again, and the note is still there. "Your offers" on Listings shows "Declined by the owner".
+6. **Only the maker sees it:** as the owner, and as a third user, open the same listing. Neither sees the decline note.
+7. **Offer again:** as the maker, make a new offer. The note is replaced by the new pending offer card.
+
+Tell me how these go. I'll wait for your approval before writing the verification notes, marking Phase 8 complete, updating PROMPTS.md, committing or pushing. The notes will record these two changes as the significant change you requested after browser checks, as CLAUDE.md asks.
+
+**8. User** (pasted):
+
+> The decline message and card preview look a lot better. One more Phase 8 change before we wrap up. Replace the Make offer dropdown with a search field so I can find a card without scrolling through my whole collection.
+>
+> Let me search by card name or number. Show a short list of matches from my own collection that have at least one free copy. Each result should show the exact printing, grade, and free-copy count so I can tell similar entries apart. Limit the results and let me refine the search if there are more matches.
+>
+> When I pick a result, show the same full card preview we just added. Let me change my selection, and only submit when I click Make offer. Keep the pending-offer preview and decline message.
+>
+> Test the search with enough cards to hit the result limit, including two entries for the same card at different grades. Run the five checks and give me the browser steps. Wait for my approval before marking Phase 8 complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+Here's the plan: the search runs on the server with a GET form, like the My Collection and Listings searches, so the dropdown's script goes away.
+
+- **Search:** results show at most 8 of your own cards with a free copy, plus a "refine your search" note when there are more.
+- **Choose:** picking a result reloads the listing page with `pick=<id>` and shows the full preview. The selection is checked again against your own cards that have a free copy.
+- **Submit:** nothing is submitted until you click Make offer.
+
+**Claude** (between tool calls):
+
+Now the template: the search field, the result list, and the preview and Make offer form for the chosen card.
+
+**Claude** (between tool calls):
+
+Python isn't on the shell's path, and the handoff warns against piping non-ASCII through a heredoc. I'll rewrite the template with the Write tool instead.
+
+**Claude** (between tool calls):
+
+Now I'll update the tests that relied on the dropdown, and replace the dropdown preview tests with search tests.
+
+**Claude** (between tool calls):
+
+Now the search tests. They use enough cards to hit the 8-result limit, with two entries for the same card at different grades.
+
+**Claude** (between tool calls):
+
+Both failures come from result order, not from the search itself. Entries are sorted by grading company code, and `PSA` sorts before `UNGRADED`, so the PSA 10 comes first. Order within the same card doesn't matter here, so I'll make the test expect the order the code produces.
+
+**Claude:**
+
+The Make offer dropdown is now a search field, and all five checks pass with 177 tests (up from 173). Nothing is marked complete, committed or pushed.
+
+## How it works now
+
+- **Searching** finds your own cards that have at least one free copy, by card name or number, ignoring case.
+  - Each result shows the exact printing (name with suffix, number, set, rarity, finish), the grade and the free-copy count, for example "**PSA 10** · 1 free". Two grades of the same card are easy to tell apart.
+  - At most 8 results show. If there are more, it says "Showing the first 8 of 9 matches for "deckhand". Refine your search to narrow them down."
+  - Other collectors' cards and cards with no free copy never appear.
+- **Choosing a result** reloads the listing page with the full card preview from before: image or placeholder, printing details, grade and free copies. It also shows the Make offer button.
+  - The chosen result is marked "Chosen". Choose another result to switch.
+  - A new search keeps your choice and its preview.
+  - The server checks the choice again. An entry that isn't yours, or that has no free copy, is ignored and shows nothing.
+- **Nothing is written until you click Make offer.** Searching and choosing are ordinary page loads that change nothing, and Make offer is still the only POST. The make-offer service still checks everything again.
+- **Unchanged:** the pending-offer card with Withdraw, and the decline note, which still shows only to the offer maker.
+- **Before you search,** the section says "Search by card name or number, then choose the card to offer." If you have no card with a free copy, it says so instead of showing a search field.
+- **The dropdown's preview script is gone.** This works without JavaScript, like the other searches in the app.
+
+## Tests
+
+**New search tests (4):** these use ten "Deckhand" cards, one with no free copy, plus Captain Redbeard (Parallel) at Ungraded (2 copies) and PSA 10 (1 copy).
+- Two grades of the same card show apart by grade and free count, searched by name and by number.
+- 9 matching cards show 8 results with the refine message. Refining by name or number finds the 9th, and the card with no free copy can't be found or chosen.
+- Choosing, switching between the two grades and searching again all keep one choice and write nothing. Make offer then creates the offer at the chosen grade.
+- With no search yet, there's only the prompt.
+
+**Tests updated for the change:**
+- The decline-note tests now check for the search field, not the old form.
+- The privacy tests check that another collector's cards never appear in search results and that choosing someone else's entry by its id shows nothing.
+- The preview test checks the preview for the chosen result.
+
+**One test correction:** results are sorted by name, then grading company code, so PSA 10 lists before Ungraded. I fixed the test to expect that order.
+
+## Browser steps
+
+Run `uv run python manage.py runserver`. Use two users: the owner, and an offer maker with several cards, including the same card at two grades (for example Captain Redbeard (Parallel) Ungraded and PSA 10).
+
+1. **Search:** as the maker, open the owner's listing. Under "Your offer", type "parallel" (or "OP99-001") and click **Search**. Both grades appear, each with the printing, grade and "n free", plus a count such as "2 matches for "parallel"."
+2. **The limit:** to see it, the maker needs more than 8 matching cards. Search a short term like "a" or "op99". With more than 8 matches you should see "Showing the first 8 of N… Refine your search…". Refine it and check that the list narrows.
+3. **Choose and switch:** click **Choose** on the PSA 10. The full card preview appears with Grade PSA 10, and that result shows "Chosen". Click **Choose** on the Ungraded one, and the preview switches. Search for something else; the preview stays. Check Your offers on Listings: no offer has been made.
+4. **Submit:** click **Make offer**. You should see "Offered … for …" and the pending-offer card with **Withdraw your offer**.
+5. **Decline note:** as the owner, **Decline**. As the maker, refresh the listing. The decline note shows above the search field. As the owner, and as a third user, the note isn't shown.
+6. **No free copy:** a user with no cards sees "You have no card with a free copy to offer." and no search field.
+
+Tell me how these go. I'll wait for your approval before writing the verification notes, marking Phase 8 complete, updating PROMPTS.md, committing or pushing. The notes will record your two follow-up requests (the decline note with the preview, then the search) as changes you asked for after browser checks.
+
+**9. User:**
+
+> The search is much better, and everything looks good in my browser review. Go ahead and wrap up Phase 8. Record my overall approval and the follow-up changes to the decline message, card preview, and offer search. Update the verification notes, plan, README, PROMPTS.md, and HANDOFF.md so Phase 9 is next.
+>
+> Rerun all five checks, stage the intended files by name, and check the staged diff for secrets. Keep .env and the local database out of the commit. If everything passes, commit and push Phase 8, tell me the commit hash, and stop before starting Phase 9.
+
+**Claude** (between tool calls):
+
+I'll start by reading PROMPTS.md's format instructions and its latest entry, plus the README.
+
+**Claude** (between tool calls):
+
+I'll read the README and the Phase 9 section's surroundings before writing.
+
+**Claude** (between tool calls):
+
+Now the verification notes for Phase 8.
+
+**Claude** (between tool calls):
+
+Now the plan: the status block, the URL list, and Phase 8's status note and checklists.
+
+**Claude** (between tool calls):
+
+Now HANDOFF.md, rewritten for Phase 9.
+
+**Claude** (between tool calls):
+
+Now the PROMPTS.md entry, added at the top as the newest one, above the Phase 7 entry. As with Phase 7, it's written before the commit, so it can't include the final checks, staging, commit and push.
+
+### Summary
+- **Outcome:**
+  - **Phase 8 built and verified** by the user in the browser in demo mode, after two rounds of changes they asked for ("The search is much better, and everything looks good in my browser review."). All five checks pass with 177 tests (142 before the phase; `trading/tests.py` went from 21 to 56 tests).
+  - **The `Offer` model** (migration `trading/0002_offer`): its own listing, maker, printing and grade, a nullable entry link, five statuses, decline reasons, and a database rule of one pending offer per maker per listing.
+  - **`trading/services.py`:** `make_offer()`, `withdraw_offer()` and `decline_offer()`; `close_listing()` declines pending offers; `close_for_lost_entry()` (replacing `close_listings_for_lost_entry()`) closes the listing, the incoming offers and the outgoing offers when the last copy goes, in `remove_copies()`'s transaction.
+  - **Pages:** the owner's Pending offers with Decline; "Your offer" with the decline note (maker only), the offer search with up to 8 results and a full card preview of the chosen card, and the pending-offer card with Withdraw; "Your offers" and pending-offer counts on Listings. Three POST-only URLs.
+  - **Docs:** `docs/verification/phase-08.md`, the plan (Phase 8 complete, new URLs), the README (status, offers, known limitations) and `HANDOFF.md` (now for Phase 9).
+  - **Also committed:** the addition to the Phase 7 entry (its final report), appended after the Phase 7 commit and left unstaged until now.
+- **Deviations:**
+  - **The user decided the open question Claude raised:** losing the last copy closes both the collector's own offers made with the card and other collectors' offers on its listing, all as "card no longer available". They also set that pending offers reserve nothing.
+  - **The user added rules at each TDD review:** the maker-scoped entry lookup and the open-listing check in the same transaction as the insert; tests for offering someone else's entry and on a closed listing; the removal message counting only the collector's own outgoing offers.
+  - **Two rounds of changes after browser checks** (recorded in the verification notes as the user-requested change): first, a decline note visible only to the offer maker, plus a card preview under the dropdown and for the pending offer; then, replacing the dropdown with a server-side search of the collector's own free cards, limited to 8 results, where choosing a result shows the preview and only Make offer submits.
+- **Sideways:**
+  - **The user accidentally dismissed** Claude's read-only `git status` call and asked Claude to ask again; Claude asked in a question dialog, and the user approved it.
+  - **Two decline-note and preview tests failed on their first run:** the owner's own "Declined usopp's offer" success message carried over to the owner's next page and broke a "username never shown" check (now applied to the third collector only), and the preview script's text was on every listing page (now printed only with the dropdown, later removed).
+  - **Plain `python` isn't on the Bash PATH,** so a script to rewrite the template failed before changing anything; Claude used the Write tool instead.
+  - **Two search tests failed on result order:** PSA sorts before UNGRADED, and the test was corrected to expect the order the code produces.
+
 ## 2026-12-06 — /implement Phase 7: listings
 
 ### Transcript
@@ -36,7 +550,8 @@ Each entry has this shape:
 - **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
 - **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
 - **One change to the replies:** the three test code blocks were labelled `python` in the replies. The label is dropped here, because `ruff format --check .` formats Python blocks in Markdown and would otherwise rewrite the quoted text.
-- **Not included:** Claude's progress lines after this entry was written (the final checks, staging, the secret scan, the commit and the push) and Claude's final report, because the entry was committed before them.
+- **Added after the commit:** Claude's progress lines after this entry was first written (the final checks, the `ruff format` failure on this entry, staging, the secret scan and the commit) and Claude's final report, appended at the user's request after the Phase 7 commit (`2a34dc4`) and left unstaged for Phase 8.
+- **Not included:** that request itself ("Append your final Phase 7 report and the commit and push confirmation to the existing Phase 7 entry in PROMPTS.md…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 7 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
 
 **1. User** (pasted):
@@ -452,6 +967,54 @@ Now `HANDOFF.md`, rewritten for Phase 8.
 **Claude** (between tool calls):
 
 Now the `PROMPTS.md` entry, at the top as the newest, above the Phase 6 entry:
+
+**Claude** (between tool calls):
+
+Next: the five checks, confirming `.env` is ignored, and staging the Phase 7 files by name.
+
+**Claude** (between tool calls):
+
+`ruff format` also checks the Python code blocks inside `PROMPTS.md`, and three snippets I quoted from my earlier replies aren't formatted to its rules. I'll check how the project turns on Markdown formatting before deciding what to change.
+
+**Claude** (between tool calls):
+
+Ruff 0.17 formats Python code blocks in Markdown files. Earlier log entries had no `python` blocks, so the issue never came up. Reformatting would change my quoted replies, and the log is meant to be word for word. Instead, I'll drop the `python` label from those three code blocks in the log only, so the text inside stays exactly as I wrote it, and I'll note that in the entry.
+
+**Claude** (between tool calls):
+
+Rerunning all five checks after that change, then staging by name:
+
+**Claude** (between tool calls):
+
+The scan is clean:
+- The only matches are prose about secrets, Django's `{% csrf_token %}` tags and the test password `x`.
+- No `.env`, `db.sqlite3` or compiled files are staged.
+- There are no email addresses or local paths.
+
+Committing from a message file and pushing:
+
+**Claude:**
+
+Phase 7 is complete, committed as `2a34dc4` and pushed to `origin/main`. I've stopped there and haven't started Phase 8.
+
+**What I updated:**
+- **`docs/verification/phase-07.md`:** your approval, quoted ("Phase 7 worked as intended in my browser checks."), plus the seven browser steps and a note on what's still open. The "no free copy hides the button" case can only be checked in the browser once Phase 9 adds reservations.
+- **Plan:** Phase 7 is marked complete, with a status note and all its checkboxes ticked. The two new POST-only URLs are added to the URL list, and Phase 8 is next.
+- **README:** the status now covers Phases 1 to 7 and describes listings. It links to the Phase 7 notes and adds three known limitations: listings can't take offers yet, only signed-in collectors can browse listings, and List for trade is never hidden until reservations exist.
+- **`HANDOFF.md`:** rewritten for Phase 8 (Offers). It covers what Phase 7 built, the rules for the `Offer` model, and the open items. One new item: when a test switches to another collector, give them a fresh test client, or a message from the first collector shows on their page.
+- **`PROMPTS.md`:**
+  - A new Phase 7 entry at the top, with this session's messages and replies word for word and a summary.
+  - It doesn't include the commit steps or this report, because it was committed before them.
+  - The commit also includes the final report added to the Phase 6 entry after the Phase 6 commit.
+
+**One change to the log:** the final check run first failed `ruff format --check .`. Ruff formats code blocks labelled `python` inside Markdown files, and three test snippets I'd quoted in the log weren't formatted its way. Letting Ruff reformat them would have changed the word-for-word transcript. Instead, I removed the `python` label from those three blocks so Ruff leaves them alone, and noted that in the entry. I also saved a note to memory to use unlabelled code blocks in the log from now on.
+
+**Before committing:**
+- I reran the five checks, and they all passed with 142 tests.
+- `.env` and `db.sqlite3` aren't staged. I staged the 27 Phase 7 files by name.
+- I scanned the staged changes for secrets and found none. The only matches were prose about secrets, Django's CSRF tags and the test password `x`. There were no email addresses or local paths.
+
+The working tree is clean and matches `origin/main`.
 
 ### Summary
 - **Outcome:**
