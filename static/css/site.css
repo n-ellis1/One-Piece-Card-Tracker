@@ -1,0 +1,178 @@
+/* Wanted Poster base palette (from prototypes/my-collection-layouts.html).
+   WCAG contrast, computed 2026-12-06 (AA needs 4.5:1 for body text):
+   ink #2b2118 on tan-light #f3e8cf  12.9:1
+   ink on paper #efdfb6              11.9:1
+   white #fffdf8 on red #b3262d       6.4:1
+   white on red-dark #8a1b21          9.1:1
+   red-dark on tan-light              7.6:1
+   red-dark on paper                  7.0:1
+   red-dark on white (errors)         9.1:1
+   muted #5a4630 on paper             6.8:1
+   focus #1f4f8a on paper             6.3:1 */
+:root {
+  --red: #b3262d;
+  --red-dark: #8a1b21;
+  --tan: #d9bf8c;
+  --tan-light: #f3e8cf;
+  --tan-dark: #a8854a;
+  --paper: #efdfb6;
+  --paper-edge: #a8896a;
+  --ink: #2b2118;
+  --muted: #5a4630;
+  --white: #fffdf8;
+  --focus: #1f4f8a;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-family: Georgia, "Times New Roman", serif;
+  background: var(--tan-light);
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+a { color: var(--red-dark); }
+a:hover { color: var(--ink); }
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+  top: 0;
+  background: var(--white);
+  color: var(--ink);
+  padding: 8px 12px;
+}
+.skip-link:focus { left: 8px; top: 8px; z-index: 10; }
+
+/* Header */
+.site-header {
+  background: var(--red);
+  color: var(--white);
+  padding: 14px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 6px solid var(--tan);
+}
+.brand {
+  color: var(--white);
+  font-size: 1.4rem;
+  font-weight: bold;
+  letter-spacing: .04em;
+  text-decoration: none;
+}
+.brand:hover { color: var(--white); text-decoration: underline; }
+.site-nav {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.site-nav a { color: var(--white); font-weight: bold; }
+.site-nav a:hover { color: var(--white); }
+.site-header :focus-visible { outline-color: var(--white); }
+.signed-in { font-size: .95rem; }
+.inline-form { display: inline; margin: 0; }
+
+/* Layout */
+.page {
+  flex: 1;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+}
+h1 { margin: 0 0 8px; font-size: 1.9rem; }
+h2 { margin: 0 0 8px; font-size: 1.3rem; }
+.lede { margin-top: 0; color: var(--muted); }
+
+.site-footer {
+  padding: 16px 24px;
+  font-size: .85rem;
+  color: var(--muted);
+  border-top: 2px solid var(--tan);
+  text-align: center;
+}
+
+/* Paper panel: a plain, readable take on the poster paper.
+   The full worn poster treatment comes with the tile grid (Phase 6). */
+.paper-panel {
+  background: var(--paper);
+  border: 2px solid var(--paper-edge);
+  border-radius: 4px;
+  box-shadow: 3px 4px 6px rgba(80, 50, 20, .25);
+  padding: 24px;
+}
+.auth-panel { max-width: 440px; margin: 24px auto; }
+.empty-state { margin-top: 24px; text-align: center; }
+.aside { margin-bottom: 0; }
+.notice {
+  background: var(--white);
+  border-left: 4px solid var(--tan-dark);
+  padding: 8px 12px;
+}
+
+/* Buttons */
+.btn {
+  border: 2px solid var(--red);
+  background: var(--red);
+  color: var(--white);
+  padding: 8px 16px;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+.btn:hover { background: var(--red-dark); border-color: var(--red-dark); }
+.btn-alt { background: var(--white); color: var(--red-dark); border-color: var(--white); }
+.btn-alt:hover { background: var(--tan-light); color: var(--ink); border-color: var(--tan-light); }
+.btn-small { padding: 4px 10px; font-size: .9rem; }
+
+/* Forms */
+.field { margin-bottom: 16px; }
+.field label { display: block; font-weight: bold; margin-bottom: 4px; }
+.field input {
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--white);
+  border: 2px solid var(--tan-dark);
+  border-radius: 4px;
+}
+.field-has-error input { border-color: var(--red-dark); }
+.help-text { font-size: .85rem; color: var(--muted); margin-top: 4px; }
+.help-text ul { margin: 4px 0 0; padding-left: 20px; }
+
+.form-errors,
+.field-errors {
+  color: var(--red-dark);
+  background: var(--white);
+  border-left: 4px solid var(--red-dark);
+  padding: 6px 12px;
+  margin: 6px 0;
+  list-style: none;
+}
+.form-errors p { margin: 4px 0; }
+
+/* Messages */
+.messages { list-style: none; padding: 0; margin: 0 0 16px; }
+.message {
+  background: var(--white);
+  border-left: 4px solid var(--tan-dark);
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+.message-error { border-left-color: var(--red-dark); }

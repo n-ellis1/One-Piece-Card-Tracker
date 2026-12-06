@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Sign up · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <section class="paper-panel auth-panel">
+    <h1>Sign up</h1>
+    <p>Create an account to keep your own private card collection. Other collectors only ever see your username.</p>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% include "includes/form_fields.html" %}
+      <button type="submit" class="btn">Create account</button>
+    </form>
+    <p class="aside">Already have an account? <a href="{% url 'accounts:login' %}">Sign in</a></p>
+  </section>
+{% endblock %}

@@ -2,7 +2,11 @@
 
 > Source PRD: [prd/one-piece-card-tracker.md](../prd/one-piece-card-tracker.md), revised 2026-12-03 (91 user stories)
 
-- **Status:** The 12-phase plan was approved by the user on 2026-12-03. No phase has started. **Next: Phase 1.**
+- **Status:** The 12-phase plan was approved by the user on 2026-12-03.
+  - **Phase 1: complete** (2026-12-06). The user verified it in the browser. See [docs/verification/phase-01.md](../docs/verification/phase-01.md).
+  - **Next: Phase 2.**
+- **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
+- **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
   - **Phase 5:** TCG API Free's `market_price` is saved only as an Ungraded estimate.
   - **Phase 7:** a listing now closes when its owner removes the last copy.
@@ -90,17 +94,19 @@ Durable decisions that apply across all phases:
 
 A Django project set up with uv and Ruff, with SQLite configured for `IMMEDIATE` transactions. The `accounts` app has an open sign-up page and Django's built-in sign-in and sign-out. A base layout uses the Wanted Poster palette: no official logos, statuses written in words, and text that passes contrast checks. `/collection/` shows an empty My Collection page that requires sign-in. The README gets setup commands, and `.env.example` gets placeholders.
 
+**Status: complete (2026-12-06).** Built with Django 6.1.4. New collectors are signed in automatically after sign-up and sent to My Collection (the user's decision). Results are in [docs/verification/phase-01.md](../docs/verification/phase-01.md).
+
 ### Automated checks
 
-- [ ] Sign-up creates a user and rejects invalid input, such as a duplicate username or mismatched passwords.
-- [ ] Anonymous requests to `/collection/` redirect to sign-in.
-- [ ] Sign-in and sign-out work, and a signed-in user reaches `/collection/`.
+- [x] Sign-up creates a user and rejects invalid input, such as a duplicate username or mismatched passwords.
+- [x] Anonymous requests to `/collection/` redirect to sign-in.
+- [x] Sign-in and sign-out work, and a signed-in user reaches `/collection/`.
 
 ### Browser verification
 
-- [ ] Sign up a new user, sign out, and sign back in.
-- [ ] Open `/collection/` while signed out, and check that it redirects to sign-in.
-- [ ] Check that the empty My Collection page uses the base palette and is readable.
+- [x] Sign up a new user, sign out, and sign back in.
+- [x] Open `/collection/` while signed out, and check that it redirects to sign-in.
+- [x] Check that the empty My Collection page uses the base palette and is readable.
 
 ---
 

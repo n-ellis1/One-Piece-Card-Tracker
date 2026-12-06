@@ -28,6 +28,251 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-06 — /implement Phase 1: Django skeleton, accounts and the empty My Collection page
+
+### Transcript
+
+- **User messages:** copied word for word. Message 1 was pasted in. Whether messages 2 and 3 were typed or pasted isn't known.
+- **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
+- **Left out:** tool calls, raw tool output, and the `/tdd` skill text Claude loaded.
+- **Headings:** the `##` headings in Claude's replies are shown as bold lines so they don't break this log's structure. Their wording is unchanged.
+- **Privacy:** no API keys, card photos or private messages appeared in the conversation. Claude listed only the variable names in `.env` (`TCGAPI_KEY`, `XAI_API_KEY`), never their values.
+
+**1. User** (pasted):
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 1
+>
+> Read HANDOFF.md to get caught up. The planning files are already committed
+> and pushed, so let's start with Phase 1 only. Get the Django project set up,
+> make sign-up, sign-in, and sign-out work, and give signed-in users an empty
+> My Collection page.
+>
+> Follow the project's TDD workflow and run the required automated checks.
+> When you're done, tell me what passed and walk me through what to try in
+> the browser. Wait for me to confirm it works before marking Phase 1 complete,
+> committing, or pushing.
+
+**Claude** (between tool calls):
+
+I'll start by reading the handoff notes and looking at the repo.
+
+**Claude** (between tool calls):
+
+Git is clean and the planning commit (`03a7b1e`) is in, so I can start. Let me check the gitignore, README, prototype palette and the session-log instructions.
+
+**Claude** (between tool calls):
+
+Let me pull the Wanted Poster palette from the prototype so the base layout matches.
+
+**Claude** (between tool calls):
+
+I have the context. The user asked for the project's TDD workflow, so I'll load the `/tdd` skill.
+
+**Claude:**
+
+Before I write any code, here are the behaviors I'd build test-first for Phase 1:
+
+1. **Sign-up creates an account, signs the new collector in and sends them to My Collection. It refuses a duplicate username or mismatched passwords and creates no user.** This is our own view's contract. The test describes it clearly, and each case can be checked by user count and form errors.
+2. **A signed-out visitor who opens `/collection/` is redirected to `/accounts/login/?next=/collection/`.** This access rule protects every later page (story 5), so it should be pinned down before anything private exists.
+3. **Signing in goes to `/collection/`. Signing out (a POST) ends the session, so `/collection/` redirects to sign-in again.** Django provides the views, but the redirect targets and POST-only sign-out are our settings and URLs, and a test can check them from the outside.
+
+One default inside behavior 1: a new collector is signed in straight after sign-up rather than sent to the sign-in page. Story 1 doesn't decide this, so tell me if you'd rather they sign in separately.
+
+The rest of Phase 1 doesn't get TDD: the uv/Django/Ruff setup, SQLite `IMMEDIATE` with the 20-second timeout, the base palette, the README and `.env.example`. Those get normal implementation and the five checks.
+
+Do you approve these three, or want to change any of them?
+
+**2. User:**
+
+> Yep, those three tests look good. Sign new users in automatically after a successful sign-up and send them to My Collection. Go ahead with Phase 1, run the five checks, and let me know what to try in the browser. Wait for my confirmation before marking the phase complete, committing, or pushing.
+
+**Claude** (between tool calls):
+
+Approved: new collectors are signed in automatically and sent to My Collection. I'll set up the project scaffolding first, so each test fails on an assertion rather than a missing import. The existing `.env` may hold real keys, so I'll list only its variable names, not their values.
+
+**Claude** (between tool calls):
+
+`.env` holds only `TCGAPI_KEY` and `XAI_API_KEY` and isn't tracked by Git. Next I'll create the uv project.
+
+**Claude** (between tool calls):
+
+uv picked the installed Python 3.14, which satisfies `requires-python >= 3.13`. Django 6.1.4 is installed, well above the 5.1 floor that `transaction_mode` needs. Next I'll look at the generated files.
+
+**Claude** (between tool calls):
+
+Now the settings. The secret key and debug flag come from the environment, and SQLite gets the `IMMEDIATE` mode with a 20-second timeout. The auto-generated secret key is removed so it never reaches Git.
+
+**Claude** (between tool calls):
+
+Setting the sign-in and sign-out redirects now would make behavior 3's test pass before it's written. I'll hold those two back until that cycle.
+
+**Claude** (between tool calls):
+
+Next, the URLs and scaffold views. Sign-up renders its form but doesn't save yet, and `/collection/` isn't protected yet, so the tests will fail on their assertions.
+
+**Claude** (between tool calls):
+
+Now the templates and stylesheet. They use the prototype palette, and every status and error is written in words.
+
+**Claude** (between tool calls):
+
+The scaffolding is in place. **Behavior 1, RED:** here is the sign-up test.
+
+**Claude** (between tool calls):
+
+That's an error, not an assertion failure. The scaffold has no `success_url`, which is missing scaffolding rather than the behavior itself. I'll add only that and re-run.
+
+**Claude** (between tool calls):
+
+**RED, on an assertion:** a valid sign-up redirects but saves no user (`False is not true` at the user-exists check). Once it passes, the test proves three things: a valid sign-up creates and signs in the collector and sends them to My Collection; a duplicate username is refused; and mismatched passwords are refused with no account and no session. You approved the behavior and said to go ahead, so I'll write the minimum to make it pass.
+
+**Claude** (between tool calls):
+
+**GREEN.** `form_valid` now saves the user and calls `login()`. Django's `UserCreationForm` already refuses duplicate usernames and mismatched passwords, so this implements the behavior rather than just satisfying the test.
+
+**Behavior 2, RED:** a signed-out visitor opening `/collection/`.
+
+**Claude** (between tool calls):
+
+**RED, on an assertion:** `200 != 302`. An anonymous visitor currently sees the page. Once it passes, the test proves that `/collection/` sends signed-out visitors to sign-in and keeps the `next` link back.
+
+**Claude** (between tool calls):
+
+**GREEN,** with no regressions. `@login_required` together with `LOGIN_URL = "accounts:login"` implements the behavior itself, not just this test.
+
+**Behavior 3, RED:** sign-in lands on My Collection, and sign-out ends the session.
+
+**Claude** (between tool calls):
+
+**RED, on an assertion:** sign-in sends the user to Django's default `/accounts/profile/`, which returns 404. Once it passes, the test proves that sign-in lands on My Collection, sign-out goes back to sign-in, and a signed-out session is redirected again.
+
+**Claude** (between tool calls):
+
+**GREEN.** The two redirect settings implement this. Sign-out is POST-only because Django's `LogoutView` accepts nothing else.
+
+All three TDD behaviors are done. Next I'll add the regular tests for the rest of Phase 1 (database settings, GET sign-out refused, the signed-in shell) and configure Ruff.
+
+**Claude** (between tool calls):
+
+All 9 tests pass. The lint and format findings are only in Django's generated stub files. I'll let Ruff fix those mechanically.
+
+**Claude** (between tool calls):
+
+Before I rely on the contrast figures in the stylesheet comment, I'll compute them.
+
+**Claude** (between tool calls):
+
+Every pairing passes WCAG AA (4.5:1), but my estimated figures in the CSS comment were a little off. I'll replace them with the computed values.
+
+**Claude** (between tool calls):
+
+Now `.env.example` and the README. The key names match the ones already in your `.env`.
+
+**Claude** (between tool calls):
+
+Now the five required checks, then a local migrate and a smoke test of the running server.
+
+**Claude** (between tool calls):
+
+Those results don't match the tests: `/collection/` and `/accounts/signup/` returned 404. Port 8765 may already be in use by something else, or PowerShell 5.1's redirect handling may be confusing the probe. I'll re-probe with `curl.exe` on a different port.
+
+**Claude** (between tool calls):
+
+The app behaves correctly on port 8799. The earlier 404s came from port 8765, which another process (PID 7196) is listening on. I'll check whether that's a server I left running.
+
+**Claude** (between tool calls):
+
+Port 8765 belongs to a dev server another Claude session started from its own scratchpad clone (`...\scratchpad\fresh-clone`). It isn't this project's server or one I started, so I left it running. My own test servers are stopped. Last, I'll confirm that Git sees only the intended new files.
+
+**Claude:**
+
+Phase 1 is built and all five checks pass. I haven't marked it complete, staged, committed or pushed anything.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| `manage.py check` | No issues |
+| `makemigrations --check --dry-run` | No changes detected |
+| `manage.py test` | 9 tests, all pass |
+| `ruff check .` | All checks passed |
+| `ruff format --check .` | 39 files already formatted |
+
+**The three TDD behaviors.** Each one failed on an assertion first, then passed:
+1. **Sign-up** first failed because no user was saved. Now a valid sign-up creates the account, signs the collector in and goes to `/collection/`. A duplicate username or mismatched passwords show an error and no account is created.
+2. **Signed-out visit to `/collection/`** first failed because the page loaded (200 instead of a redirect). Now it redirects to `/accounts/login/?next=/collection/`.
+3. **Sign-in and sign-out** first failed because sign-in went to Django's default `/accounts/profile/` (404). Now sign-in lands on My Collection, and sign-out goes back to sign-in and ends the session.
+
+The other six tests weren't written test-first. They cover: sign-out by GET is refused, a wrong password shows an error, the sign-in and sign-up pages are open to visitors, the empty page and the "Signed in as" header, `/` redirecting to My Collection, and SQLite running in `IMMEDIATE` mode with a 20-second timeout.
+
+**Workflow note:** the TDD skill normally pauses after each failing test for your approval. You'd approved all three behaviors and said to go ahead, so I continued straight through each failure to the fix.
+
+**What was built**
+- **Project setup:** uv, Django 6.1.4 and Ruff. Settings come from `.env`, and Django's generated secret key was removed.
+- **Pages:** sign-up, sign-in and sign-out (a button, not a link). The base layout uses the Wanted Poster colours, and every pairing passes the standard contrast check (WCAG AA, 4.5:1). Errors are written out as "Error: …", not shown by colour alone.
+- **Docs:** `.env.example` with placeholders, and a README with the setup steps, the checks and links to the project documents.
+- **Not committed:** `.env`, `db.sqlite3` and `.venv` are all ignored by Git.
+
+**What to try in the browser**
+
+Run these from the repo root. Your existing `.env` works as it is.
+```
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+1. Open http://127.0.0.1:8000/collection/ while signed out. You should land on Sign in with "Please sign in to see that page."
+2. Choose **Sign up** and try:
+   - mismatched passwords, which should show an error
+   - then a valid account, which should take you straight to **My Collection**, showing "Signed in as <you>" and the "Your collection is empty" panel
+3. Sign up a second account with the same username. It should be refused.
+4. Click **Sign out**. You should be back on Sign in, and opening `/collection/` should redirect you again.
+5. Sign in with a wrong password (you should see an error), then with the right one (you should reach My Collection).
+6. Check that the page looks right in the Wanted Poster colours and is easy to read: the red header, cream background and paper panel.
+
+**Two things for you**
+- **Verification notes location:** the handoff left this for us to agree on. I suggest `docs/verification/phase-01.md`. Once you confirm the browser checks, I'll record them there and update the plan.
+- **Another session's server:** port 8765 is in use by a dev server from another Claude session's scratchpad clone. It isn't from this project, so I didn't touch it. Use the default port 8000.
+
+**3. User:**
+
+> Phase 1 looks good in the browser. Record what I verified in docs/verification/phase-01.md, update the plan and session notes, then commit and push Phase 1. For the next phase, pause after each failing TDD test so I can review it before you write the fix.
+
+**Claude** (between tool calls):
+
+I'll start by reading the format of the latest session-log entry so the new one matches it.
+
+**Claude** (between tool calls):
+
+Now the verification notes. They separate what you reported from what I ran myself.
+
+**Claude** (between tool calls):
+
+Now the plan: the status block, Phase 1 checkboxes and the verification notes location.
+
+**Claude** (between tool calls):
+
+Next I'll add a README link to the verification notes and rewrite `HANDOFF.md` for Phase 2.
+
+**Claude** (between tool calls):
+
+Now the session log entry. It goes at the top of `PROMPTS.md`, newest first, in the same format as the previous entries.
+
+**Gap:** Claude wrote this entry before committing, so the rest of its reply to message 3 (the commit, the push and the final report) isn't included. Append it before running `/clear`.
+
+### Summary
+- **Outcome:**
+  - **Phase 1 built and verified.** A uv project with Django 6.1.4, python-dotenv and Ruff; SQLite with `IMMEDIATE` transactions and a 20-second timeout; open sign-up that signs the new collector in; Django's sign-in and POST-only sign-out; an empty, sign-in-only My Collection page in the Wanted Poster palette; `.env.example`; and README setup steps. All five checks passed, with 9 tests. The user verified the phase in the browser and reported it as good overall.
+  - **Docs:** `docs/verification/phase-01.md` records the checks and the user's verification. The plan marks Phase 1 complete, and `HANDOFF.md` now points at Phase 2.
+- **Deviations:**
+  - The user decided that new collectors are signed in automatically after sign-up and sent to My Collection. Claude had flagged this as a default that the PRD left open.
+  - The user's "go ahead" let Claude run each TDD cycle from failing test to fix without the skill's pause after each failure. For Phase 2 on, the user asked Claude to pause after each failing test for review before writing the fix. This is recorded in the plan and `HANDOFF.md`.
+  - The user accepted Claude's proposed location for verification notes, `docs/verification/phase-NN.md`.
+- **Sideways:**
+  - **First RED was an error, not a failure:** the sign-up test first crashed because the scaffold view had no `success_url`. Claude added only that, re-ran, and got a real assertion failure.
+  - **Estimated contrast figures:** Claude first wrote estimated contrast ratios into the stylesheet comment, then computed them, found them slightly off (all still passing AA), and replaced them.
+  - **Port clash in the smoke test:** the first probe hit port 8765, where another Claude session's dev server was running, and returned 404s. Claude re-ran on a fresh port, confirmed the app was correct, and left the other server alone.
+  - **uv used Python 3.14,** not 3.13 as requested, because 3.14 was already installed and satisfies `requires-python >= 3.13`.
+
 ## 2026-12-03 — /to-prd and /prd-to-plan: PRD written and revised, 12-phase plan approved
 
 ### Transcript
