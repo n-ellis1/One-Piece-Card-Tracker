@@ -18,6 +18,7 @@ from .services import (
     decline_offer,
     is_blocked_by_reservation,
     make_offer,
+    participant_trades,
     withdraw_offer,
 )
 
@@ -31,7 +32,12 @@ def index(request):
     separately so they can see which ones closed and why.
     """
     query = request.GET.get("q", "").strip()[:100]
-    listings = Listing.objects.filter(status=Listing.OPEN).select_related("variant", "owner")
+    # Other collectors' open listings only: your own are managed under Your listings.
+    listings = (
+        Listing.objects.filter(status=Listing.OPEN)
+        .exclude(owner=request.user)
+        .select_related("variant", "owner")
+    )
     if query:
         listings = listings.filter(
             Q(variant__name__icontains=query) | Q(variant__number__icontains=query)
@@ -43,9 +49,15 @@ def index(request):
     )
     my_offers = _with_reservation_notes(
         Offer.objects.filter(maker=request.user).select_related(
-            "variant", "entry", "listing__variant", "listing__owner", "listing__entry"
+            "variant", "entry", "listing__variant", "listing__owner", "listing__entry", "trade"
         )
     )
+    my_trades = [
+        _from_my_side(trade, request.user)
+        for trade in participant_trades(request.user).select_related(
+            "owner", "maker", "owner_variant", "maker_variant"
+        )
+    ]
     return render(
         request,
         "trading/index.html",
@@ -54,8 +66,24 @@ def index(request):
             "query": query,
             "my_listings": my_listings,
             "my_offers": my_offers,
+            "active_trades": [trade for trade in my_trades if trade.status == Trade.ACCEPTED],
+            "trade_history": [trade for trade in my_trades if trade.status != Trade.ACCEPTED],
         },
     )
+
+
+def _from_my_side(trade, user):
+    """Label a trade's two cards as the one you give and the one you get."""
+    trade.is_owner = trade.owner_id == user.pk
+    if trade.is_owner:
+        trade.my_card, trade.my_grade = trade.owner_variant, trade.owner_grade_label
+        trade.their_card, trade.their_grade = trade.maker_variant, trade.maker_grade_label
+        trade.other = trade.maker
+    else:
+        trade.my_card, trade.my_grade = trade.maker_variant, trade.maker_grade_label
+        trade.their_card, trade.their_grade = trade.owner_variant, trade.owner_grade_label
+        trade.other = trade.owner
+    return trade
 
 
 @login_required
@@ -199,6 +227,13 @@ def detail(request, pk):
         context["accepted_trade"] = (
             listing.trades.filter(status=Trade.ACCEPTED)
             .select_related("maker", "maker_variant")
+            .first()
+        )
+        # The most recent cancelled trade, for the owner's note on a reopened listing.
+        context["cancelled_trade"] = (
+            listing.trades.filter(status=Trade.CANCELLED)
+            .select_related("maker", "cancelled_by")
+            .order_by("-cancelled_at", "-pk")
             .first()
         )
     else:

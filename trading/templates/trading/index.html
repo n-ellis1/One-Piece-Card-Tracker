@@ -4,37 +4,23 @@
 
 {% block content %}
   <h1>Listings</h1>
-  <p class="lede">Cards collectors have listed for a one-for-one trade. Each listing shows only the listed card, its grade and the owner's username.</p>
+  <p class="lede">Manage your own listings, offers and trades, and browse cards other collectors have listed for a one-for-one trade.</p>
 
-  <form method="get" action="{% url 'trading:index' %}" class="collection-controls" role="search">
-    <div class="field">
-      <label for="listings-q">Search listings</label>
-      <input type="search" name="q" value="{{ query }}" id="listings-q" maxlength="100"
-             placeholder="Card name or number">
-    </div>
-    <button type="submit" class="btn">Search</button>
-    {% if query %}<a href="{% url 'trading:index' %}">Clear search</a>{% endif %}
-  </form>
-
-  <section aria-labelledby="open-heading">
-    <h2 id="open-heading">
-      {% if query %}{{ listings|length }} open listing{{ listings|length|pluralize }} for “{{ query }}”{% else %}Open listings{% endif %}
-    </h2>
-    {% if listings %}
-      <ul class="listing-list">
-        {% for listing in listings %}
-          {% include "trading/includes/listing_card.html" %}
+  {% if active_trades %}
+    {# Only the signed-in collector's own trades: both cards and the other collector's username. #}
+    <section aria-labelledby="active-trades-heading" class="active-trades">
+      <h2 id="active-trades-heading">Active trades</h2>
+      <ul class="trade-summary-list">
+        {% for trade in active_trades %}
+          {% include "trading/includes/trade_summary.html" with status_text="Offer accepted · Trade in progress" %}
         {% endfor %}
       </ul>
-    {% elif query %}
-      <p class="notice">No open listings match “{{ query }}”. Check the name or number, or <a href="{% url 'trading:index' %}">clear the search</a>.</p>
-    {% else %}
-      <p class="notice">No cards are listed for trade right now.</p>
-    {% endif %}
-  </section>
+    </section>
+  {% endif %}
 
-  <section aria-labelledby="mine-heading" class="my-listings">
+  <section aria-labelledby="mine-heading" class="page-section my-listings">
     <h2 id="mine-heading">Your listings</h2>
+    <p class="section-intro">Cards you've listed. Open one to manage it: see its offers, accept or decline them, or close it.</p>
     {% if my_listings %}
       <ul class="my-listing-list">
         {% for listing in my_listings %}
@@ -51,7 +37,37 @@
     {% endif %}
   </section>
 
-  <section aria-labelledby="offers-heading" class="my-listings">
+  <section aria-labelledby="open-heading" class="page-section">
+    <h2 id="open-heading">Browse other collectors' listings</h2>
+    <p class="section-intro">Open listings from other collectors. Each shows only the listed card, its grade and the owner's username. Open one to make an offer.</p>
+
+    <form method="get" action="{% url 'trading:index' %}#open-heading" class="collection-controls" role="search">
+      <div class="field">
+        <label for="listings-q">Search other collectors' listings</label>
+        <input type="search" name="q" value="{{ query }}" id="listings-q" maxlength="100"
+               placeholder="Card name or number">
+      </div>
+      <button type="submit" class="btn">Search</button>
+      {% if query %}<a href="{% url 'trading:index' %}#open-heading">Clear search</a>{% endif %}
+    </form>
+
+    {% if query %}
+      <p class="result-count">{{ listings|length }} open listing{{ listings|length|pluralize }} for “{{ query }}”</p>
+    {% endif %}
+    {% if listings %}
+      <ul class="listing-list">
+        {% for listing in listings %}
+          {% include "trading/includes/listing_card.html" %}
+        {% endfor %}
+      </ul>
+    {% elif query %}
+      <p class="notice">No open listings match “{{ query }}”. Check the name or number, or <a href="{% url 'trading:index' %}#open-heading">clear the search</a>.</p>
+    {% else %}
+      <p class="notice">No other collectors have cards listed for trade right now.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="offers-heading" class="page-section my-listings">
     <h2 id="offers-heading">Your offers</h2>
     {% if my_offers %}
       <ul class="my-listing-list">
@@ -62,7 +78,10 @@
               ({{ offer.listing.grade_label }}) from {{ offer.listing.owner.username }}</span>
             <span class="stamp">{{ offer.status_label }}</span>
             {% include "trading/includes/reservation_note.html" %}
-            {% if offer.status == "accepted" %}<span class="offer-note">One copy of each card is reserved for this trade.</span>{% endif %}
+            {% if offer.status == "accepted" %}
+              {% if offer.trade.status == "accepted" %}<span class="offer-note">One copy of each card is reserved for this trade.</span>{% endif %}
+              <a href="{% url 'trades:detail' offer.trade.pk %}">Open trade<span class="visually-hidden"> for your {{ offer.variant.name }} ({{ offer.grade_label }})</span></a>
+            {% endif %}
             {% if offer.status == "pending" %}
               <form method="post" action="{% url 'trading:withdraw_offer' offer.pk %}">
                 {% csrf_token %}
@@ -73,7 +92,21 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p>You haven't made any offers. Open a listing above to offer one of your cards.</p>
+      <p>You haven't made any offers. Open one of the other collectors' listings above to offer one of your cards.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="history-heading" class="page-section">
+    <h2 id="history-heading">Trade history</h2>
+    <p class="section-intro">Trades that have ended. Each trade page stays open to you and the other collector, with its messages, read-only.</p>
+    {% if trade_history %}
+      <ul class="trade-summary-list">
+        {% for trade in trade_history %}
+          {% include "trading/includes/trade_summary.html" with status_text=trade.status_label %}
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>No past trades yet.</p>
     {% endif %}
   </section>
 {% endblock %}

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.urls import reverse
 
 from catalog.models import CardVariant
 from collection.grades import COMPANY_CHOICES, UNGRADED, grade_label
@@ -173,6 +174,12 @@ class Offer(models.Model):
         if self.status == self.DECLINED and self.decline_reason:
             return self.get_decline_reason_display()
         if self.status == self.ACCEPTED:
+            # The offer stays accepted; what happened next is the trade's status.
+            trade = getattr(self, "trade", None)
+            if trade is not None and trade.status == Trade.CANCELLED:
+                return "Accepted: trade cancelled"
+            if trade is not None and trade.status == Trade.COMPLETED:
+                return "Accepted: trade completed"
             return "Accepted: trade in progress"
         return self.get_status_display()
 
@@ -235,6 +242,17 @@ class Trade(models.Model):
     )
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=ACCEPTED)
     accepted_at = models.DateTimeField(auto_now_add=True)
+    # Set once, when either participant cancels. The reason is also posted in
+    # the thread, and both stay private to the two participants.
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    cancel_reason = models.TextField(blank=True, default="")
+    cancelled_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-accepted_at", "-pk"]
@@ -264,6 +282,9 @@ class Trade(models.Model):
     def __str__(self):
         return f"{self.owner} ↔ {self.maker} · {self.status}"
 
+    def get_absolute_url(self):
+        return reverse("trades:detail", args=[self.pk])
+
     @property
     def owner_grade_label(self):
         return grade_label(self.owner_grading_company, self.owner_grade)
@@ -271,3 +292,44 @@ class Trade(models.Model):
     @property
     def maker_grade_label(self):
         return grade_label(self.maker_grading_company, self.maker_grade)
+
+    @property
+    def status_label(self):
+        """The status in words, for the stamp badge."""
+        return {
+            self.ACCEPTED: "In progress",
+            self.COMPLETED: "Completed",
+            self.CANCELLED: "Cancelled",
+        }[self.status]
+
+    def other_participant(self, user):
+        return self.maker if user.pk == self.owner_id else self.owner
+
+
+class TradeMessage(models.Model):
+    """One message in a trade's private thread, seen only by the two participants.
+
+    Text only, at most MAX_LENGTH characters. A cancellation posts the reason
+    as a message of its own kind. Message text is never logged.
+    """
+
+    MAX_LENGTH = 1000
+
+    MESSAGE = "message"
+    CANCELLATION = "cancellation"
+    KIND_CHOICES = [(MESSAGE, "Message"), (CANCELLATION, "Cancellation")]
+
+    trade = models.ForeignKey(Trade, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trade_messages"
+    )
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=MESSAGE)
+    text = models.TextField(max_length=MAX_LENGTH)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+    def __str__(self):
+        # Never the text: it is private to the two participants.
+        return f"Message {self.pk} on trade {self.trade_id} by {self.author}"

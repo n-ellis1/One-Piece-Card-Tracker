@@ -12,7 +12,8 @@
   - **Phase 7: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-07.md](../docs/verification/phase-07.md).
   - **Phase 8: complete** (2026-12-06). The user verified it in the browser in demo mode, after two rounds of changes they asked for. See [docs/verification/phase-08.md](../docs/verification/phase-08.md).
   - **Phase 9: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-09.md](../docs/verification/phase-09.md).
-  - **Next: Phase 10.**
+  - **Phase 10: complete** (2026-12-06). The user verified it in the browser in demo mode, after three changes they asked for. See [docs/verification/phase-10.md](../docs/verification/phase-10.md).
+  - **Next: Phase 11.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -69,7 +70,7 @@ Durable decisions that apply across all phases:
   - `/listings/new/` and `/listings/<pk>/close/` (added in Phase 7, POST only)
   - `/listings/<pk>/offer/`, `/listings/offers/<pk>/withdraw/` and `/listings/offers/<pk>/decline/` (added in Phase 8, POST only)
   - `/listings/offers/<pk>/accept/` (added in Phase 9, POST only)
-  - `/trades/<pk>/`
+  - `/trades/<pk>/`, plus `/trades/<pk>/message/` and `/trades/<pk>/cancel/` (added in Phase 10, POST only)
   - Every state change is a POST with CSRF protection.
 - **Auth and authorization:**
   - Every page except sign-up and sign-in requires sign-in.
@@ -479,19 +480,29 @@ This phase also sets up the overlapping-request tests. They use a file-backed SQ
 
 Either participant can cancel with a reason. Cancelling releases both reservations, posts the reason in the thread and makes the thread read-only. The listing reopens with no pending offers if the owner still has a free copy. Message contents never appear in logs. In this phase, cancellation is always allowed. Phase 11 adds the lock once a card is marked sent.
 
+**Status: complete (2026-12-06), verified in demo mode.** Results are in [docs/verification/phase-10.md](../docs/verification/phase-10.md).
+
+- **Models** (migration `trading/0004_trade_detail`): `Trade` gains `cancelled_by`, `cancel_reason` and `cancelled_at`; `TradeMessage` has a trade, author, kind (message or cancellation), text and date. An accepted offer's label follows its trade ("Accepted: trade cancelled").
+- **Services in `trading/services.py`:** `participant_trades()`, the one lookup every trade view uses (anyone else gets a 404); `post_trade_message()`, which checks the trade is still accepted inside the insert's transaction; and `cancel_trade()`. In one transaction, `cancel_trade()` makes a conditional update from accepted to cancelled, posts the reason, then reopens the listing **only if it's still In trade** and the listed copy is free after this trade's reservations are released (otherwise it closes as "card no longer available"). Offers declined at acceptance stay declined.
+- **Forms:** messages up to 1,000 characters, reasons up to 500, whitespace-only refused, and line breaks counted as one character.
+- **The reopened listing** shows its owner a note and a link to the cancelled trade, never the reason.
+- **Changes the user asked for after the browser review:** **Active trades** at the top of Listings ("Offer accepted · Trade in progress", You give and You get, the other username, Open trade) with ended trades under **Trade history**; **Your listings** separated from **Browse other collectors' listings**, which no longer shows your own; and **Refresh trade** fixed. It had been a `#thread` link to the same page, which browsers only scroll to. It's now a GET form that redirects to `#thread`, with a "Last updated" time.
+- **Phase 9's half-shown check** (an offer blocked by a reservation can be accepted once that trade is gone) is now covered directly by the cancellation test.
+
 ### Automated checks
 
-- [ ] A third user gets a not-found or forbidden response for the trade page and for every trade action.
-- [ ] Messages accept 1,000 characters and reject anything longer, and must be text only.
-- [ ] Posting to a cancelled trade is refused.
-- [ ] Cancellation needs a reason, moves the trade from accepted to cancelled through a conditional update, and frees both copies.
-- [ ] The listing reopens with no pending offers only if the owner still has a free copy. Otherwise it stays closed.
-- [ ] Message text never appears in the captured log output.
+- [x] A third user gets a not-found or forbidden response for the trade page and for every trade action. (A 404, the same as for a missing trade.)
+- [x] Messages accept 1,000 characters and reject anything longer, and must be text only.
+- [x] Posting to a cancelled trade is refused.
+- [x] Cancellation needs a reason, moves the trade from accepted to cancelled through a conditional update, and frees both copies.
+- [x] The listing reopens with no pending offers only if the owner still has a free copy. Otherwise it stays closed.
+- [x] Message text never appears in the captured log output.
 
 ### Browser verification
 
-- [ ] As A and as B, open the trade and exchange messages, using Refresh trade to see the other person's messages. As C, try the trade URL and check that it's refused.
-- [ ] Cancel with a reason. Check that the reason appears in the thread, the thread is read-only, both reservations are released and both tiles show the copies as available again, and the original listing has reopened with no pending offers.
+- [x] As A and as B, open the trade and exchange messages, using Refresh trade to see the other person's messages. As C, try the trade URL and check that it's refused. **Refresh trade did nothing in the first round. It was fixed and passed in the second round.**
+- [x] Cancel with a reason. Check that the reason appears in the thread, the thread is read-only, both reservations are released and both tiles show the copies as available again, and the original listing has reopened with no pending offers.
+- [x] **Added at the user's request:** an offer blocked by the reservation on a different listing can be accepted after the cancellation; Active trades and Trade history; Your listings separate from Browse.
 
 ---
 

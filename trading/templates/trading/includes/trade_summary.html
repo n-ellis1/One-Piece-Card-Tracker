@@ -1,0 +1,16 @@
+{# One of the signed-in collector's trades: both cards, from their side, and the other collector's username. #}
+<li class="paper-panel trade-summary" id="trade-summary-{{ trade.pk }}">
+  <div class="trade-summary-status">
+    <span class="stamp">{{ status_text }}</span>
+    <span>With <strong>{{ trade.other.username }}</strong></span>
+  </div>
+  <div>
+    <p><strong>You give:</strong> {{ trade.my_card.name }}</p>
+    <p>{{ trade.my_card.number }} · {{ trade.my_grade }}</p>
+  </div>
+  <div>
+    <p><strong>You get:</strong> {{ trade.their_card.name }}</p>
+    <p>{{ trade.their_card.number }} · {{ trade.their_grade }}</p>
+  </div>
+  <p><a class="btn" href="{% url 'trades:detail' trade.pk %}">Open trade<span class="visually-hidden"> with {{ trade.other.username }}: your {{ trade.my_card.name }} ({{ trade.my_grade }}) for {{ trade.their_card.name }} ({{ trade.their_grade }})</span></a></p>
+</li>

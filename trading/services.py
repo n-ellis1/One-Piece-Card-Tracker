@@ -1,13 +1,13 @@
 """Listing writes. Each runs inside one atomic block (an IMMEDIATE transaction on
 SQLite, so the write lock is held before anything is read)."""
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from collection.availability import free_copies
 from collection.models import CollectionEntry
 
-from .models import Listing, Offer, Trade
+from .models import Listing, Offer, Trade, TradeMessage
 
 
 class ListingRefused(Exception):
@@ -16,6 +16,13 @@ class ListingRefused(Exception):
 
 class OfferRefused(Exception):
     """An offer action was refused. The message is safe to show the collector."""
+
+
+class TradeRefused(Exception):
+    """A trade action was refused. The message is safe to show the collector.
+
+    Never put message text or a cancellation reason in it.
+    """
 
 
 def _card(entry):
@@ -280,6 +287,83 @@ def accept_offer(owner, offer_pk):
         maker_grade=offer.grade,
         maker_entry_id=offer.entry_id,
     )
+
+
+def participant_trades(user):
+    """The trades the user is one of the two participants of."""
+    return Trade.objects.filter(models.Q(owner=user) | models.Q(maker=user))
+
+
+@transaction.atomic
+def post_trade_message(author, trade_pk, text):
+    """Add one message to a trade's thread.
+
+    The trade is read inside the same transaction as the insert (IMMEDIATE on
+    SQLite, so the write lock is held first): a form loaded before the trade
+    was cancelled can't post after it. Raises Trade.DoesNotExist when the
+    author isn't a participant, and TradeRefused when the trade is no longer in
+    progress. The text is never logged. Returns the new message.
+    """
+    trade = participant_trades(author).get(pk=trade_pk)
+    if trade.status == Trade.CANCELLED:
+        raise TradeRefused(
+            "This trade was cancelled, so its thread is read-only. Nothing was sent."
+        )
+    if trade.status != Trade.ACCEPTED:
+        raise TradeRefused("This trade is over, so its thread is read-only. Nothing was sent.")
+    return TradeMessage.objects.create(trade=trade, author=author, text=text)
+
+
+@transaction.atomic
+def cancel_trade(user, trade_pk, reason):
+    """Either participant cancels an accepted trade, alone, with a reason.
+
+    Everything happens in one transaction (IMMEDIATE on SQLite):
+
+    - the trade goes from accepted to cancelled (a conditional update), which
+      releases both reservations, since they are calculated from accepted
+      trades; no cards are swapped;
+    - the reason is posted in the thread, which is read-only from then on;
+    - the listing, if it is still in trade, reopens when the owner's listed
+      entry has a free copy now that this trade's reservation is released,
+      and otherwise closes as "card no longer available". Offers declined when
+      the trade was accepted stay declined, so it reopens with no pending
+      offers.
+
+    Raises Trade.DoesNotExist when the user isn't a participant, and
+    TradeRefused when the trade is no longer accepted. The reason is never
+    logged. Returns (trade, listing reopened).
+    """
+    trade = participant_trades(user).select_related("listing").get(pk=trade_pk)
+    now = timezone.now()
+    cancelled = (
+        participant_trades(user)
+        .filter(pk=trade.pk, status=Trade.ACCEPTED)
+        .update(status=Trade.CANCELLED, cancelled_by=user, cancel_reason=reason, cancelled_at=now)
+    )
+    if not cancelled:
+        trade.refresh_from_db(fields=["status"])
+        if trade.status == Trade.CANCELLED:
+            raise TradeRefused("This trade is already cancelled. Nothing changed.")
+        raise TradeRefused("This trade is complete and can't be cancelled. Nothing changed.")
+    TradeMessage.objects.create(
+        trade=trade, author=user, kind=TradeMessage.CANCELLATION, text=reason
+    )
+    listing = trade.listing
+    # Read after the update above, so this trade no longer reserves the copy.
+    entry = (
+        CollectionEntry.objects.filter(pk=listing.entry_id).first() if listing.entry_id else None
+    )
+    still_in_trade = Listing.objects.filter(pk=listing.pk, status=Listing.IN_TRADE)
+    if entry is not None and free_copies(entry) >= 1:
+        reopened = bool(still_in_trade.update(status=Listing.OPEN))
+    else:
+        still_in_trade.update(
+            status=Listing.CLOSED, closed_reason=Listing.UNAVAILABLE, closed_at=now
+        )
+        reopened = False
+    trade.refresh_from_db()
+    return trade, reopened
 
 
 def _after_change(offer, changed):

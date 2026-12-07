@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Trade with {{ other.username }} · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'trading:index' %}">Back to listings</a></p>
+  <h1>Trade with {{ other.username }}</h1>
+  {# Only the two participants ever reach this page: everyone else gets a 404. #}
+  <p class="trade-status"><strong>Status:</strong> <span class="stamp" id="trade-status">{{ trade.status_label }}</span></p>
+  {% if trade.status == "cancelled" %}
+    <p class="notice">{% if trade.cancelled_by_id == user.pk %}You{% else %}{{ trade.cancelled_by.username }}{% endif %} cancelled this trade on {{ trade.cancelled_at|date:"Y-m-d" }}. The reason is in the messages below.</p>
+  {% endif %}
+  <p class="lede">A one-for-one trade, accepted on {{ trade.accepted_at|date:"Y-m-d" }}. One copy of each card is {% if trade.status == "accepted" %}reserved for it{% else %}no longer reserved{% endif %}.</p>
+
+  <div class="trade-cards">
+    <section class="paper-panel trade-card" aria-labelledby="owner-card-heading">
+      <h2 id="owner-card-heading">{% if is_owner %}Your card{% else %}{{ trade.owner.username }}'s card{% endif %}</h2>
+      {% include "collection/includes/card_summary.html" with card=trade.owner_variant %}
+      <p><strong>Grade:</strong> {{ trade.owner_grade_label }}</p>
+      <p><strong>From:</strong> {{ trade.owner.username }}{% if is_owner %} (you){% endif %}, the listing owner</p>
+    </section>
+    <section class="paper-panel trade-card" aria-labelledby="maker-card-heading">
+      <h2 id="maker-card-heading">{% if is_owner %}{{ trade.maker.username }}'s card{% else %}Your card{% endif %}</h2>
+      {% include "collection/includes/card_summary.html" with card=trade.maker_variant %}
+      <p><strong>Grade:</strong> {{ trade.maker_grade_label }}</p>
+      <p><strong>From:</strong> {{ trade.maker.username }}{% if not is_owner %} (you){% endif %}, who made the offer</p>
+    </section>
+  </div>
+
+  <section aria-labelledby="thread-heading" class="trade-thread" id="thread">
+    <h2 id="thread-heading">Messages</h2>
+    <p class="offer-note">Only you and {{ other.username }} can see these messages. Use them to arrange a meetup or shipping.</p>
+    {# A form, not a #thread link: a link to this same page plus a fragment only scrolls and never reloads. #}
+    <form method="get" action="{% url 'trades:detail' trade.pk %}" class="refresh-form">
+      <input type="hidden" name="refresh" value="1">
+      <button type="submit" class="btn btn-secondary">Refresh trade</button>
+      <span class="offer-note" id="refreshed-at">Last updated at {% now "H:i:s" %}. New messages and status changes appear when you refresh.</span>
+    </form>
+
+    {% if thread %}
+      <ol class="thread-list">
+        {% for message in thread %}
+          {# Text only: autoescaped, with line breaks kept. #}
+          <li class="paper-panel thread-message{% if message.kind == 'cancellation' %} thread-cancellation{% endif %}">
+            <p class="thread-meta"><strong>{{ message.author.username }}{% if message.author_id == user.pk %} (you){% endif %}</strong> · {{ message.created_at|date:"Y-m-d H:i" }}</p>
+            {% if message.kind == "cancellation" %}
+              <p><strong>Cancelled this trade.</strong> Reason:</p>
+            {% endif %}
+            <p class="thread-text">{{ message.text|linebreaksbr }}</p>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p>No messages yet.</p>
+    {% endif %}
+
+    {% if trade.status == "accepted" %}
+      <form method="post" action="{% url 'trades:post_message' trade.pk %}" class="paper-panel message-form">
+        {% csrf_token %}
+        {% include "includes/form_fields.html" with form=message_form %}
+        <button type="submit" class="btn">Send message</button>
+      </form>
+    {% else %}
+      <p class="notice">This thread is read-only because the trade is {{ trade.status_label|lower }}.</p>
+    {% endif %}
+  </section>
+
+  {% if trade.status == "accepted" %}
+    <section aria-labelledby="cancel-heading" class="trade-cancel">
+      <h2 id="cancel-heading">Cancel this trade</h2>
+      <form method="post" action="{% url 'trades:cancel' trade.pk %}" class="paper-panel cancel-form">
+        {% csrf_token %}
+        <p>Either of you can cancel on your own. Cancelling releases both reserved copies without swapping any cards, posts your reason in the messages and makes them read-only. The listing reopens with no pending offers.</p>
+        {% include "includes/form_fields.html" with form=cancel_form %}
+        <button type="submit" class="btn btn-secondary">Cancel this trade</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

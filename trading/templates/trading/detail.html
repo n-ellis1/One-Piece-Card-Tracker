@@ -34,11 +34,16 @@
           <p><strong>Offered by:</strong> {{ accepted_trade.maker.username }}</p>
           <p><strong>Status:</strong> <span class="stamp">Accepted: trade in progress</span></p>
           <p><strong>Accepted:</strong> {{ accepted_trade.accepted_at|date:"Y-m-d" }}</p>
-          <p class="offer-note">One copy of each card is reserved for this trade. The trade page, with messages, sent and received steps and cancellation, arrives in a later version.</p>
+          <p class="offer-note">One copy of each card is reserved for this trade.</p>
+          <p><a class="btn" href="{% url 'trades:detail' accepted_trade.pk %}">Open trade</a> <span class="offer-note">Messages and cancellation are on the trade page.</span></p>
         </div>
       </div>
     </section>
   {% elif is_owner %}
+    {% if cancelled_trade and listing.status == "open" %}
+      {# Owner only. The reason stays on the trade page, for the two participants. #}
+      <p class="notice" id="cancelled-trade-note">A trade on this listing with {{ cancelled_trade.maker.username }} was cancelled on {{ cancelled_trade.cancelled_at|date:"Y-m-d" }}{% if cancelled_trade.cancelled_by %} by {% if cancelled_trade.cancelled_by_id == user.pk %}you{% else %}{{ cancelled_trade.cancelled_by.username }}{% endif %}{% endif %}. The listing is open again. <a href="{% url 'trades:detail' cancelled_trade.pk %}">View the cancelled trade</a>.</p>
+    {% endif %}
     <section aria-labelledby="offers-heading" class="offers">
       <h2 id="offers-heading">Pending offers</h2>
       {% if pending_offers %}

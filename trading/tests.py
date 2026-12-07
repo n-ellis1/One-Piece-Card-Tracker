@@ -1,4 +1,6 @@
+import contextlib
 import datetime
+import logging
 import threading
 import time
 from decimal import Decimal
@@ -16,7 +18,7 @@ from collection.grades import UNGRADED
 from collection.models import CollectionEntry
 from collection.tests import make_variant, message_texts
 
-from .models import Listing, Offer, Trade
+from .models import Listing, Offer, Trade, TradeMessage
 from .services import OfferRefused, accept_offer, make_offer
 
 User = get_user_model()
@@ -391,6 +393,27 @@ class BrowseListingsTests(ListingTestCase):
 
         self.assertContains(response, "Closed by the owner")
         self.assertNotContains(response, "Close this listing")
+
+    def test_your_own_listings_show_only_under_your_listings_not_under_browse(self):
+        usopps = CollectionEntry.objects.create(owner=self.other, variant=self.sniper, quantity=1)
+        self.list_entry(usopps)
+        self.client.force_login(self.owner)
+
+        response = self.browse()
+
+        # Browse holds only other collectors' open listings.
+        self.assertEqual(self.shown(response), [("Sniper King", "Ungraded")])
+        browse = section(response, "open-heading")
+        self.assertIn("Browse other collectors' listings", browse)
+        self.assertIn("Listed by:</strong> usopp", browse)
+        self.assertNotIn("Captain Redbeard", browse)
+        # Nami's own listings are under Your listings, which comes first.
+        mine = section(response, "mine-heading")
+        self.assertIn("Captain Redbeard (Parallel)", mine)
+        html = response.content.decode()
+        self.assertLess(html.index("mine-heading"), html.index("open-heading"))
+        # Searching never brings her own listings back into Browse.
+        self.assertEqual(self.shown(self.browse("redbeard")), [])
 
     def test_your_listings_shows_only_your_own_listings_with_their_status(self):
         response = self.browse()
@@ -1793,3 +1816,431 @@ class OfferSearchTests(OfferTestCase):
         )
         self.assertEqual(self.results(response), [])
         self.assertNotContains(response, "Deckhand")
+
+
+class TradeTestCase(OfferTestCase):
+    """Shared setup for Trade Detail tests. It has no tests of its own.
+
+    Usopp offers his only Sniper King on Nami's listing and Nami accepts, so
+    one trade is in progress. Zoro is a third collector with his own client.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        self.trade = accept_offer(self.owner, Offer.objects.get(listing=self.listing).pk)
+        self.third = User.objects.create_user(username="zoro", password="x")
+        self.third_client = Client()
+        self.third_client.force_login(self.third)
+
+    def urls(self):
+        return {
+            "page": reverse("trades:detail", args=[self.trade.pk]),
+            "message": reverse("trades:post_message", args=[self.trade.pk]),
+            "cancel": reverse("trades:cancel", args=[self.trade.pk]),
+        }
+
+
+class TradePrivacyTests(TradeTestCase):
+    def test_only_the_two_participants_can_open_or_act_on_a_trade(self):
+        """Phase 10, TDD behaviour 1."""
+        urls = self.urls()
+
+        # Both participants can open the trade page.
+        for client in (self.owner_client, self.maker_client):
+            self.assertEqual(client.get(urls["page"]).status_code, 200)
+
+        # A third collector gets a 404 for the page and for every trade action,
+        # even with a valid message and reason, and nothing is written.
+        self.assertEqual(self.third_client.get(urls["page"]).status_code, 404)
+        response = self.third_client.post(urls["message"], {"text": "Meet at the dock?"})
+        self.assertEqual(response.status_code, 404)
+        response = self.third_client.post(urls["cancel"], {"reason": "Not my trade"})
+        self.assertEqual(response.status_code, 404)
+
+        self.assertFalse(TradeMessage.objects.exists())
+        self.trade.refresh_from_db()
+        self.assertEqual(
+            (self.trade.status, self.trade.cancelled_by, self.trade.cancel_reason),
+            (Trade.ACCEPTED, None, ""),
+        )
+        self.assertEqual(free_copies(self.offered_entry), 0)
+
+        # A missing trade is a 404 as well, and signed-out visitors go to sign-in.
+        missing = reverse("trades:detail", args=[self.trade.pk + 1])
+        self.assertEqual(self.owner_client.get(missing).status_code, 404)
+        anonymous = Client()
+        for url, response in (
+            (urls["page"], anonymous.get(urls["page"])),
+            (urls["message"], anonymous.post(urls["message"], {"text": "Hi"})),
+            (urls["cancel"], anonymous.post(urls["cancel"], {"reason": "No"})),
+        ):
+            self.assertRedirects(
+                response, f"{reverse('accounts:login')}?next={url}", fetch_redirect_response=False
+            )
+
+
+@contextlib.contextmanager
+def captured_logs():
+    """Collect every log record from every logger, at DEBUG and up."""
+    records = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            records.append(self.format(record))
+
+    handler = Collect(level=logging.DEBUG)
+    root, django_logger = logging.getLogger(), logging.getLogger("django")
+    levels = (root.level, django_logger.level)
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    django_logger.setLevel(logging.DEBUG)
+    try:
+        yield records
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(levels[0])
+        django_logger.setLevel(levels[1])
+
+
+class TradeMessageTests(TradeTestCase):
+    def post(self, client, text):
+        return client.post(self.urls()["message"], {"text": text}, follow=True)
+
+    def test_messages_are_text_up_to_1000_characters_and_never_logged(self):
+        """Phase 10, TDD behaviour 2."""
+        secret = "Meet me at Shells Town dock, pier 7"
+        longest = secret + " " + "x" * (1000 - len(secret) - 1)
+        self.assertEqual(len(longest), 1000)
+
+        with captured_logs() as logs:
+            # Exactly 1,000 characters is accepted, and both participants see it
+            # in the thread with the author's username.
+            response = self.post(self.maker_client, longest)
+            self.assertEqual(list(TradeMessage.objects.values_list("text", flat=True)), [longest])
+            self.assertContains(response, secret)
+            page = self.owner_client.get(self.urls()["page"])
+            self.assertContains(page, secret)
+            self.assertContains(page, "usopp")
+
+            # 1,001 characters or blank text is rejected, with a reason, and
+            # nothing is saved.
+            response = self.post(self.owner_client, longest + "!")
+            self.assertContains(response, "A message can be at most 1,000 characters.")
+            response = self.post(self.owner_client, "   ")
+            self.assertContains(response, "Write a message before sending.")
+            self.assertEqual(TradeMessage.objects.count(), 1)
+
+            # Text only: markup is shown as typed, never as HTML.
+            response = self.post(self.owner_client, "<b>Bring the binder</b>")
+            self.assertContains(response, "&lt;b&gt;Bring the binder&lt;/b&gt;")
+            self.assertNotContains(response, "<b>Bring the binder</b>")
+
+            # Posting to a cancelled trade is refused, and nothing is saved.
+            Trade.objects.filter(pk=self.trade.pk).update(status=Trade.CANCELLED)
+            response = self.post(self.maker_client, "Still on?")
+            self.assertIn(
+                "This trade was cancelled, so its thread is read-only. Nothing was sent.",
+                message_texts(response),
+            )
+            self.assertEqual(TradeMessage.objects.count(), 2)
+
+        # No message text reaches any log, at any level.
+        for text in (secret, "Bring the binder", "Still on?"):
+            self.assertFalse([line for line in logs if text in line], text)
+
+
+def section(response, heading_id):
+    """The HTML of the page section whose heading has this id, up to the next section."""
+    html = response.content.decode()
+    start = html.index(f'id="{heading_id}"')
+    end = html.find("</section>", start)
+    return html[start:end]
+
+
+class TradeScreensTests(TradeTestCase):
+    def cancel(self, client, reason="Plans changed"):
+        return client.post(self.urls()["cancel"], {"reason": reason}, follow=True)
+
+    def test_the_trade_page_shows_both_cards_grades_status_refresh_and_cancel(self):
+        page = self.maker_client.get(self.urls()["page"])
+
+        self.assertContains(page, "<h1>Trade with nami</h1>", html=True)
+        self.assertContains(page, '<span class="stamp" id="trade-status">In progress</span>')
+        self.assertContains(page, "Captain Redbeard")
+        self.assertContains(page, "Sniper King")
+        self.assertContains(page, "<strong>Grade:</strong> Ungraded", count=2)
+        self.assertContains(page, "Refresh trade")
+        self.assertContains(page, "Send message")
+        self.assertContains(page, "Cancel this trade")
+        self.assertContains(page, "No messages yet.")
+
+    def test_a_graded_card_shows_its_grade_on_the_trade_page(self):
+        psa = self.make_entry(self.owner, self.variant, company="PSA", grade="9.5")
+        listing = self.make_listing(psa)
+        self.offer(self.maker_client, listing, self.make_entry(self.maker, self.variant))
+        trade = accept_offer(self.owner, Offer.objects.get(listing=listing).pk)
+
+        page = self.owner_client.get(reverse("trades:detail", args=[trade.pk]))
+
+        self.assertContains(page, "<strong>Grade:</strong> PSA 9.5")
+
+    def test_each_participant_finds_the_trade_from_listings_and_the_owner_from_the_listing(self):
+        trade_url = self.urls()["page"]
+        listing_page = self.owner_client.get(reverse("trading:detail", args=[self.listing.pk]))
+        self.assertContains(listing_page, f'href="{trade_url}"')
+        self.assertNotContains(listing_page, "arrives in a later version")
+
+        # Both participants find the trade under Active trades, at the top of
+        # Listings, from their own side, with an Open trade button.
+        for client, other, give, get in (
+            (self.owner_client, "usopp", "Captain Redbeard", "Sniper King"),
+            (self.maker_client, "nami", "Sniper King", "Captain Redbeard"),
+        ):
+            index = client.get(reverse("trading:index"))
+            active = section(index, "active-trades-heading")
+            self.assertIn("Offer accepted · Trade in progress", active)
+            self.assertIn(f"With <strong>{other}</strong>", active)
+            self.assertIn(f"<strong>You give:</strong> {give}", active)
+            self.assertIn(f"<strong>You get:</strong> {get}", active)
+            self.assertIn(f'href="{trade_url}"', active)
+            self.assertIn(">Open trade<", active)
+            self.assertIn("No past trades yet.", section(index, "history-heading"))
+            # Active trades comes before everything else on the page.
+            html = index.content.decode()
+            self.assertLess(html.index("active-trades-heading"), html.index("mine-heading"))
+
+        index = self.third_client.get(reverse("trading:index"))
+        self.assertNotContains(index, trade_url)
+        self.assertNotContains(index, "Active trades")
+
+    def test_after_cancelling_the_labels_change_and_the_owner_sees_a_note_without_the_reason(self):
+        self.cancel(self.maker_client, "My copy has a bent corner")
+        trade_url = self.urls()["page"]
+
+        # The cancelled trade leaves Active trades and stays reachable under
+        # Trade history, for both participants.
+        for client in (self.owner_client, self.maker_client):
+            index = client.get(reverse("trading:index"))
+            self.assertNotContains(index, "Active trades")
+            history = section(index, "history-heading")
+            self.assertIn('<span class="stamp">Cancelled</span>', history)
+            self.assertIn(f'href="{trade_url}"', history)
+        maker_index = self.maker_client.get(reverse("trading:index"))
+        self.assertContains(maker_index, "Accepted: trade cancelled")
+        self.assertNotContains(maker_index, "One copy of each card is reserved for this trade.")
+
+        owner_listing = self.owner_client.get(reverse("trading:detail", args=[self.listing.pk]))
+        self.assertContains(owner_listing, "A trade on this listing with usopp was cancelled on")
+        self.assertContains(owner_listing, f'href="{trade_url}"')
+        self.assertNotContains(owner_listing, "My copy has a bent corner")
+        self.assertContains(owner_listing, "No pending offers on this listing.")
+
+        third_listing = self.third_client.get(reverse("trading:detail", args=[self.listing.pk]))
+        self.assertNotContains(third_listing, "was cancelled")
+        self.assertNotContains(third_listing, trade_url)
+        # A cancelled trade is still a 404 for anyone else.
+        self.assertEqual(self.third_client.get(trade_url).status_code, 404)
+
+    def test_the_maker_can_offer_again_on_the_reopened_listing(self):
+        self.cancel(self.owner_client)
+
+        response = self.offer(self.maker_client, self.listing, self.offered_entry)
+
+        self.assertIn(
+            "Offered Sniper King (Ungraded) for Captain Redbeard (Ungraded).",
+            message_texts(response),
+        )
+        self.assertEqual(self.listing.offers.filter(status=Offer.PENDING).count(), 1)
+
+    def test_a_reason_over_500_characters_is_refused_and_nothing_changes(self):
+        response = self.cancel(self.owner_client, "x" * 501)
+
+        self.assertContains(response, "A reason can be at most 500 characters. Yours has 501.")
+        self.trade.refresh_from_db()
+        self.assertEqual(self.trade.status, Trade.ACCEPTED)
+        self.assertFalse(TradeMessage.objects.exists())
+
+        self.cancel(self.owner_client, "y" * 500)
+        self.trade.refresh_from_db()
+        self.assertEqual(self.trade.status, Trade.CANCELLED)
+
+    def test_the_listing_closes_instead_of_reopening_when_the_owner_has_no_free_copy(self):
+        # Another accepted trade also holds Nami's only listed copy. The
+        # services never allow this; it stands in for any state where
+        # releasing this trade still leaves no free copy.
+        other_listing = self.make_listing(
+            self.make_entry(self.maker, self.sniper, company="PSA", grade="8")
+        )
+        offer = Offer.objects.create(
+            listing=other_listing, maker=self.owner, variant=self.variant, entry=self.listed_entry
+        )
+        Trade.objects.create(
+            offer=offer,
+            listing=other_listing,
+            owner=self.maker,
+            owner_variant=self.sniper,
+            owner_grading_company="PSA",
+            owner_grade="8",
+            maker=self.owner,
+            maker_variant=self.variant,
+            maker_entry=self.listed_entry,
+        )
+
+        response = self.cancel(self.owner_client)
+
+        self.listing.refresh_from_db()
+        self.assertEqual(
+            (self.listing.status, self.listing.closed_reason), (Listing.CLOSED, Listing.UNAVAILABLE)
+        )
+        self.assertNotIn("open again", " ".join(message_texts(response)))
+
+    def test_refresh_is_a_real_reload_that_shows_the_other_participants_changes(self):
+        page_url = self.urls()["page"]
+        page = self.owner_client.get(page_url)
+        # Refresh trade is a GET form to the page itself, with no #fragment: a
+        # link that differs from the page only by its fragment never reloads.
+        self.assertContains(
+            page, f'<form method="get" action="{page_url}" class="refresh-form">', html=False
+        )
+        self.assertContains(page, '<input type="hidden" name="refresh" value="1">', html=True)
+        self.assertNotContains(page, f'href="{page_url}#thread"')
+        refresh = self.owner_client.get(page_url, {"refresh": "1"})
+        self.assertRedirects(refresh, f"{page_url}#thread", fetch_redirect_response=False)
+
+        # Nami has the trade open; Usopp sends a message; Nami refreshes.
+        self.assertNotContains(page, "Running ten minutes late")
+        self.maker_client.post(self.urls()["message"], {"text": "Running ten minutes late"})
+        refreshed = self.owner_client.get(page_url, {"refresh": "1"}, follow=True)
+        self.assertContains(refreshed, "Running ten minutes late")
+
+        # Usopp cancels; Nami refreshes and sees Cancelled and a read-only thread.
+        self.cancel(self.maker_client, "Can't make it after all")
+        refreshed = self.owner_client.get(page_url, {"refresh": "1"}, follow=True)
+        self.assertContains(refreshed, '<span class="stamp" id="trade-status">Cancelled</span>')
+        self.assertContains(refreshed, "Can&#x27;t make it after all")
+        self.assertContains(refreshed, "This thread is read-only because the trade is cancelled.")
+        self.assertNotContains(refreshed, "Send message")
+        self.assertNotContains(refreshed, "Cancel this trade")
+
+    def test_message_and_cancel_are_post_only_and_csrf_protected(self):
+        urls = self.urls()
+        for url in (urls["message"], urls["cancel"]):
+            self.assertEqual(self.owner_client.get(url).status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.owner)
+        self.assertEqual(strict.post(urls["message"], {"text": "Hi"}).status_code, 403)
+        self.assertEqual(strict.post(urls["cancel"], {"reason": "No"}).status_code, 403)
+        self.assertFalse(TradeMessage.objects.exists())
+        self.trade.refresh_from_db()
+        self.assertEqual(self.trade.status, Trade.ACCEPTED)
+
+
+class CancelTradeTests(OfferTestCase):
+    RESERVED = ReservationTests.RESERVED
+
+    def cancel(self, client, trade, reason):
+        return client.post(
+            reverse("trades:cancel", args=[trade.pk]), {"reason": reason}, follow=True
+        )
+
+    def accept(self, client, offer):
+        return client.post(reverse("trading:accept_offer", args=[offer.pk]), follow=True)
+
+    def test_either_participant_cancels_with_a_reason_and_both_copies_are_freed(self):
+        """Phase 10, TDD behaviour 3."""
+        zoro_user = User.objects.create_user(username="zoro", password="x")
+        zoro = Client()
+        zoro.force_login(zoro_user)
+        # Nami's listing gets two offers: Usopp's only Sniper King and Zoro's card.
+        self.offer(self.maker_client, self.listing, self.offered_entry)
+        self.offer(zoro, self.listing, self.make_entry(zoro_user, self.sniper))
+        usopps_offer = Offer.objects.get(listing=self.listing, maker=self.maker)
+        zoros_offer = Offer.objects.get(listing=self.listing, maker=zoro_user)
+        # Usopp also offers the same Sniper King on Zoro's own listing. Pending
+        # offers reserve nothing, so this is allowed.
+        zoro_listing = self.make_listing(self.make_entry(zoro_user, self.variant, quantity=1))
+        self.offer(self.maker_client, zoro_listing, self.offered_entry)
+        blocked_offer = Offer.objects.get(listing=zoro_listing)
+
+        # Nami accepts Usopp's offer: Zoro's offer on her listing is declined,
+        # and Usopp's offer on Zoro's listing is blocked by the reservation.
+        self.accept(self.owner_client, usopps_offer)
+        trade = Trade.objects.get(offer=usopps_offer)
+        response = self.accept(zoro, blocked_offer)
+        self.assertIn(self.RESERVED.format(card="Sniper King (Ungraded)"), message_texts(response))
+        blocked_offer.refresh_from_db()
+        self.assertEqual(blocked_offer.status, Offer.PENDING)
+
+        # A reason is required: a blank one is refused and nothing changes.
+        response = self.cancel(self.maker_client, trade, "   ")
+        self.assertContains(response, "Give a reason for cancelling the trade.")
+        trade.refresh_from_db()
+        self.assertEqual(trade.status, Trade.ACCEPTED)
+
+        # Usopp, the offer maker, cancels with a reason.
+        reason = "My copy has a bent corner after all"
+        with captured_logs() as logs:
+            response = self.cancel(self.maker_client, trade, reason)
+
+        trade.refresh_from_db()
+        self.assertEqual(
+            (trade.status, trade.cancelled_by, trade.cancel_reason),
+            (Trade.CANCELLED, self.maker, reason),
+        )
+        self.assertIsNotNone(trade.cancelled_at)
+        self.assertFalse([line for line in logs if reason in line])
+        # Both reservations are released, with no swap: quantities are unchanged.
+        for entry in (self.listed_entry, self.offered_entry):
+            entry.refresh_from_db()
+            self.assertEqual((entry.quantity, free_copies(entry)), (1, 1))
+        # The reason is posted in the thread, which is now read-only, and both
+        # participants see it.
+        cancellation = TradeMessage.objects.get(trade=trade)
+        self.assertEqual(
+            (cancellation.kind, cancellation.author, cancellation.text),
+            (TradeMessage.CANCELLATION, self.maker, reason),
+        )
+        for client in (self.owner_client, self.maker_client):
+            page = client.get(reverse("trades:detail", args=[trade.pk]))
+            self.assertContains(page, reason)
+            self.assertContains(page, '<span class="stamp" id="trade-status">Cancelled</span>')
+            self.assertNotContains(page, "Send message")
+            self.assertNotContains(page, "Cancel this trade")
+
+        # Nami's listing reopens with no pending offers: Zoro's declined offer
+        # stays declined. Zoro sees an open listing, but not the reason.
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.status, Listing.OPEN)
+        self.assertFalse(self.listing.offers.filter(status=Offer.PENDING).exists())
+        zoros_offer.refresh_from_db()
+        self.assertEqual(zoros_offer.status, Offer.DECLINED)
+        listing_page = zoro.get(reverse("trading:detail", args=[self.listing.pk]))
+        self.assertEqual(listing_page.status_code, 200)
+        self.assertNotContains(listing_page, reason)
+
+        # A second cancellation, by Nami this time, is refused and changes nothing.
+        response = self.cancel(self.owner_client, trade, "Changed my mind")
+        self.assertIn("This trade is already cancelled. Nothing changed.", message_texts(response))
+        trade.refresh_from_db()
+        self.assertEqual((trade.cancelled_by, trade.cancel_reason), (self.maker, reason))
+        self.assertEqual(TradeMessage.objects.filter(trade=trade).count(), 1)
+
+        # The freed copy is available again: Zoro accepts the offer that was
+        # blocked, and it reserves Usopp's Sniper King.
+        self.accept(zoro, blocked_offer)
+        blocked_offer.refresh_from_db()
+        self.assertEqual(blocked_offer.status, Offer.ACCEPTED)
+        second = Trade.objects.get(offer=blocked_offer)
+        self.assertEqual(second.maker_entry, self.offered_entry)
+        self.assertEqual(free_copies(self.offered_entry), 0)
+
+        # The listing owner can cancel too: Zoro cancels his trade with Usopp.
+        self.cancel(zoro, second, "Sorry, I sold mine")
+        second.refresh_from_db()
+        zoro_listing.refresh_from_db()
+        self.assertEqual(
+            (second.status, second.cancelled_by, zoro_listing.status),
+            (Trade.CANCELLED, zoro_user, Listing.OPEN),
+        )
+        self.assertEqual(free_copies(self.offered_entry), 1)

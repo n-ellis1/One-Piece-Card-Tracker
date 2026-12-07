@@ -35,7 +35,8 @@ Each entry has this shape:
 - **User messages:** copied word for word. Message 2 was pasted in. The others appear as typed. Message 5 begins with the interruption marker Claude Code recorded when the user dismissed a tool call.
 - **Claude's replies:** the visible replies, copied word for word, including the short progress lines Claude wrote between tool calls.
 - **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
-- **Not included yet:** Claude's progress lines after this entry was written (the final checks, staging, the secret scan, and the commit and push) and Claude's final report.
+- **Added after the commit:** Claude's progress lines after this entry was first written (the final checks, staging, the secret scan, and the commit and push) and Claude's final report, appended at the user's request after the Phase 9 commit (`3ebc59d`) and left unstaged for Phase 10.
+- **Not included:** that request itself ("Append the final Phase 9 progress updates and completion report…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private messages appeared in the conversation. Phase 9 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
 
 **1. User:**
@@ -503,6 +504,47 @@ Now the README:
 **Claude** (between tool calls):
 
 Now the session log entry. It goes at the top of PROMPTS.md, above the Phase 8 entry and in the same transcript format.
+
+*The rest of this transcript was added after the Phase 9 commit (`3ebc59d`).*
+
+**Claude** (between tool calls):
+
+Docs are done. Now the five checks:
+
+**Claude** (between tool calls):
+
+All five pass. The formatter now counts 77 files, because the new notes file is included, so I'll correct that number in the notes:
+
+**Claude** (between tool calls):
+
+`.env` and `db.sqlite3` are ignored, and no test database file is present. Staging the 21 intended files by name:
+
+**Claude** (between tool calls):
+
+All 21 files are staged and nothing is left unstaged. Now the secret scan over the staged diff's added lines:
+
+**Claude** (between tool calls):
+
+No secrets. The only matches are prose about secrets and privacy, CSRF template tags, and the test password `x`. No `.env` or database file is staged. Committing from a message file and pushing:
+
+**Claude:**
+
+Phase 9 is complete, committed and pushed to `main`. The commit hash is **`3ebc59d`** (`3ebc59da84b8c739042d31bce103bf939a654ef6`).
+
+- **Five checks:** all pass, with 190 tests.
+- **Commit contents:** the 21 files were staged by name, and the working tree is clean. `.env` and `db.sqlite3` are git-ignored and weren't staged. The test database file doesn't exist between runs, and it's now git-ignored too.
+- **Secret scan:** nothing found in the staged changes. The only matches were prose about secrets, CSRF template tags, and the test password `x`.
+- **`docs/verification/phase-09.md`:** records your overall approval and both browser scenarios, including the reservation checks. It also records the concurrency results: a pass on the first run, 5 of 5 repeat runs passing, and 3 of 3 failing under SQLite's default `DEFERRED` mode. It also has the TDD table, your decisions and the test corrections.
+- **Plan:** Phase 9 is marked complete with its checks ticked, and Phase 10 is next. One check is only half shown: that an offer can be accepted once the other trade is gone. It was shown with a second copy, because trades can't end until Phase 10. The plan and HANDOFF.md ask Phase 10's cancellation tests to cover it directly.
+- **README:** describes accepting offers and reservations, and notes the file-backed test database and the new known limitations.
+- **HANDOFF.md:** now covers Phase 10 only, including where to link Trade Detail and the decisions to settle with you.
+- **PROMPTS.md:** has the Phase 9 entry, with a full transcript up to the start of the wrap-up and a summary. It also includes the Phase 8 addendum that had been left unstaged.
+
+**Not in PROMPTS.md yet:** my progress lines after the entry was written (the checks, staging, the secret scan, and the commit and push) and this report. They can be added before you run `/clear` and left unstaged for Phase 10, as was done after Phase 8.
+
+**Local database:** trades from your browser checks are still in your `db.sqlite3`, so those copies stay reserved until Phase 10 adds cancellation.
+
+I've stopped before starting Phase 10.
 
 ### Summary
 
