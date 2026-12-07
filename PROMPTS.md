@@ -28,6 +28,380 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-07 — /implement Phase 11: sent, received and the exactly-once swap
+
+### Transcript
+
+- **User messages:** copied word for word. Message 2 was pasted in. The others appear as typed.
+- **Claude's replies:** each turn's final reply, copied word for word, with one change: in reply 5 the temporary settings file's full local path (which includes the Windows user folder) is shortened to "the session scratchpad (`deferred_settings.py`)". Left out are the short progress lines Claude wrote between tool calls (for example "I'll start by reading the handoff note…" and "Formatting only. I'll fix the docstring wording, then let Ruff format.").
+- **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
+- **Not included:** Claude's report after the commit and push (the commit hash), which comes after this entry is written. That report is in the conversation.
+- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. Phase 11 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
+
+**1. User:**
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 11
+>
+> Read HANDOFF.md and start Phase 11 only. Follow the plan for marking cards sent, confirming receipt, and swapping the cards between collections exactly once after both confirmations. Show me your proposed TDD tests and any open decisions before writing code, then pause at each expected failing test before fixing it. Once all five checks pass, give me the browser steps and wait for my approval before marking Phase 11 complete, committing, or pushing.
+
+**Claude:**
+
+I've finished reading the handoff, the trade models, services, views and the Trade Detail template. Here's my proposal for Phase 11. I haven't written any code yet.
+
+**Proposed TDD behaviours**
+
+1. **Step order and the cancellation lock.** This test goes through the POST endpoints. Confirming receipt is refused until the other card is marked sent. A sent mark can't be undone. A receipt can be undone only while the other person hasn't confirmed. Cancelling is refused as soon as any card is marked sent or received, and nothing changes when it is. This is a good TDD candidate because the rules are precise refusals with exact before-and-after states, and a template-only check would miss the cancellation lock.
+2. **The swap's counts, and running it again.** When both receipts are in, each collector loses one outgoing copy and gains one incoming copy at its grade. The incoming copy raises a matching entry or creates a new one, and an entry at 0 is deleted. The listing becomes completed, and listings and offers that needed a last copy close as "card no longer available". Running completion again changes nothing, and the trade, listing and offer pages still show both printings and grades. It's a good candidate because each part is an exact count and status that a test can check.
+3. **Overlapping final receipts.** Two threads on separate connections confirm receipt at the same moment, following the pattern of `OverlappingAcceptanceTests`. The swap must run exactly once, with exactly one copy moving each way. The PRD requires this test by name, and it's the one that proves the swap can't run twice.
+
+**Planned design (for your review)**
+
+- **Model:** `Trade` gets five nullable timestamps: `owner_sent_at`, `maker_sent_at`, `owner_received_at`, `maker_received_at` and `completed_at`. That's one migration, `0005`.
+- **Services:** each is one IMMEDIATE transaction looked up through `participant_trades()`, and each makes a conditional update:
+  - `mark_sent()`: from accepted, and only while your own sent time is still empty.
+  - `confirm_receipt()`: from accepted, and only if the other side's sent time is set. In the same transaction, completion is one more conditional update, from accepted to completed, that requires both received times to be set. The swap runs only if that update changed a row. That's what makes it run exactly once.
+  - `undo_receipt()`: from accepted, while your own received time is set. Once both have confirmed, the trade is already completed, so the undo can't apply.
+  - `cancel_trade()`: its existing conditional update also requires all four sent and received times to be empty.
+- **Swap:** this reuses the decrement and delete-at-0 pattern, and `close_for_lost_entry()` handles the last copy. No provider is called. The incoming card's `CardVariant` is already stored locally, so its price refreshes later on card detail as usual. If an outgoing entry were somehow missing, the whole transaction rolls back with a refusal rather than swapping half.
+- **New URLs (POST only):** `/trades/<pk>/sent/`, `/trades/<pk>/received/` and `/trades/<pk>/received/undo/`. I'll add them to the plan.
+
+**Open decisions (my recommendation first)**
+
+1. **The "sent" confirmation.** The PRD asks for a confirmation dialog, and the app has no JavaScript so far. Options:
+   - **(a, recommended)** A server-side confirm page. "Mark my card sent" opens a GET page with the warning ("This permanently locks cancellation for both of you"), and only its Confirm button POSTs. This works without JavaScript and matches the add-card confirm step.
+   - (b) A required "I understand" checkbox in the form.
+   - (c) A browser `confirm()`, which needs JavaScript.
+2. **Undo receipt:** a separate "Undo my receipt" button that takes the place of "Confirm receipt" after you confirm, rather than a toggle. Recommended.
+3. **Timeline wording:** one row per step, each with a date or "Not yet":
+   - "Accepted"
+   - "nami marked Captain Redbeard sent"
+   - "usopp marked Sniper King sent"
+   - "nami confirmed receiving Sniper King"
+   - "usopp confirmed receiving Captain Redbeard"
+   - "Completed: cards swapped"
+
+   An undone receipt goes back to "Not yet", with no record kept.
+4. **The thread after completion:** it becomes read-only. The current code already refuses messages on a completed trade, and the page will say "…because the trade is completed". Recommended.
+5. **What a completed trade shows:**
+   - Owner's listing page: a "Completed" stamp, plus "Traded with usopp on DATE" and a link to the trade.
+   - Listings page: the trade appears under Trade history with its "Completed" stamp. Both participants see the offer as "Accepted: trade completed".
+   - Other collectors: the completed listing is a 404, as it already is for any listing that isn't open.
+   - Flash messages after each step, for example "Both receipts confirmed. Sniper King (Ungraded) was added to your collection and Captain Redbeard (Ungraded) was removed."
+
+Do you approve the three behaviours and decisions 1–5, or want changes? Once you do, I'll build the model, services scaffolding and URLs, then stop at the first failing test.
+
+**2. User** (pasted):
+
+> I approve the three TDD behaviours and decisions 1–5. Use the server-side confirmation page for Mark my card sent, with a clear warning that confirming permanently locks cancellation for both participants. Keep Undo my receipt as a separate button, use the timeline wording you proposed, and make completed threads read-only.
+>
+> Keep the final receipt, both collection updates, and the trade and listing completion in one transaction. The listing for this trade should end as Completed. Last-copy cleanup should close other listings or pending offers that depended on the outgoing copy, while preserving copies reserved for other active trades.
+>
+> Go ahead with the scaffolding and the step-order test. Pause at the expected failing test before writing the fix.
+
+**Claude:**
+
+The test is **RED**, and it fails on an assertion. I've stopped here for your review before writing the fix.
+
+**Scaffolding built (happy path only, no rules yet)**
+
+- **`Trade` fields:** `owner_sent_at`, `maker_sent_at`, `owner_received_at`, `maker_received_at` and `completed_at` (migration `trading/0005_trade_steps`). There are also helpers: `side()`, `other_side()`, `has_started` and `timeline()`. `timeline()` returns your approved wording, with "Not yet" for steps that haven't happened.
+- **Services in `trading/services.py`:** `mark_sent()`, `confirm_receipt()` and `undo_receipt()`. For now they just set or clear the caller's own timestamp. They don't check step order, there's no completion or swap, and `cancel_trade()` has no lock yet.
+- **New URLs:** `/trades/<pk>/sent/` (GET shows the warning page, POST marks sent), `/trades/<pk>/received/` and `/trades/<pk>/received/undo/`. All go through `participant_trade()`.
+- **Templates:**
+  - `confirm_sent.html`: the warning reads "confirming permanently locks cancellation for both of you…", with "Confirm: my card is sent" and "Back, change nothing" buttons.
+  - Trade Detail gets a "Sent and received" section with the timeline, Mark my card sent, Confirm receipt and Undo my receipt.
+
+**The test: `TradeStepOrderTests.test_steps_happen_in_order_sent_is_permanent_and_cancelling_locks`**
+
+In one trade, where Nami listed and Usopp offered, the test checks:
+
+1. Usopp tries to confirm receipt before Nami has sent. It's refused with "You can't confirm receipt yet: nami hasn't marked Captain Redbeard sent. Nothing changed."
+2. GET on the sent page shows the warning and writes nothing.
+3. Nami confirms that her card is sent. A second sent mark is refused with "You already marked your card sent. Nothing changed." and the original time is kept. There's no route that removes a sent mark.
+4. **The cancellation lock:** both participants' cancel POSTs are refused with "A card has been marked sent, so this trade can no longer be cancelled. Nothing changed." The trade stays accepted, nothing is posted to the thread, and the Cancel section is gone.
+5. Nami can't confirm receipt while Usopp hasn't sent.
+6. Usopp confirms receipt, undoes it, and confirms again.
+7. Usopp marks his card sent, and Nami confirms receipt. The trade is completed. Usopp's undo is now refused with "This trade is complete, so receipts can no longer be undone. Nothing changed." and nothing changes.
+8. Zoro gets a 404 for every step URL, including the GET confirm page, and nothing changes.
+
+**Why it fails**
+
+It fails at step 1. The scaffolding has no step-order rule, so Usopp's early receipt is accepted ("You confirmed receiving Captain Redbeard…") instead of being refused.
+
+**What passing will prove**
+
+The steps can only happen in order. A sent mark is permanent. Receipts can be undone only until both are confirmed. The cancellation lock is enforced on the server, inside the conditional update, not just hidden in the template. Every step is closed to outsiders.
+
+**Scope of the fix**
+
+Step 7 needs the trade to move to completed when both receipts are in. My fix will add only that conditional status change. The swap itself (the counts, the listing becoming Completed, and the last-copy cleanup) is left for behaviour 2's test.
+
+Do you approve this test as written? Once you do, I'll write the fix.
+
+**3. User:**
+
+> Go ahead with the step-order fix. For step 7, use a completed-trade fixture to test that undo is refused. Leave the actual transition to Completed for Behaviour 2, where the final receipt, both collection updates, and the trade and listing status changes can happen in one transaction.
+>
+> Keep the other assertions as written. Once the step-order test passes, run the suite and stop at Behaviour 2’s expected failing test before implementing the swap.
+
+**Claude:**
+
+**Behaviour 1 is GREEN**, and the full suite passes: 204 tests, no regressions. Behaviour 2's test is now **RED** on an assertion. I've stopped before implementing the swap.
+
+**Behaviour 1: what made it pass**
+
+- **Conditional updates:** each step service now updates the trade only if it's still in the expected state.
+  - `mark_sent()`: still accepted, and your sent mark is still empty.
+  - `confirm_receipt()`: still accepted, the other card is marked sent, and you haven't confirmed yet.
+  - `undo_receipt()`: still accepted, and your receipt is set.
+- **Refusals:** if no row changed, the service rereads the trade and refuses with the matching message.
+- **Cancellation lock:** it lives in `cancel_trade()`'s own conditional update, which now requires all four step fields to be empty. Trade Detail swaps the Cancel section for a "can no longer be cancelled" notice.
+- **Step 7:** as you asked, it now uses a completed-trade fixture. Nothing moves a trade to Completed yet.
+
+I believe this implements the behaviour rather than just satisfying the test. The rules sit in the database update itself, so the template can't bypass them.
+
+**Behaviour 2's test: `TradeSwapTests.test_both_receipts_swap_one_copy_each_way_once_in_one_transaction`**
+
+**Setup.** Nami trades one of her 2 Captain Redbeard PSA 9.5 for Usopp's only Sniper King (Ungraded).
+
+- Nami already owns 1 Ungraded Sniper King.
+- Usopp owns an Ungraded Redbeard, a different grade from the one he's receiving.
+- Usopp's Sniper King is also on an open listing that has Zoro's pending offer on it, and Usopp has also offered it on Zoro's listing.
+- Nami's other PSA 9.5 copy is reserved in a second active trade, with Zoro.
+
+**What it asserts:**
+
+1. **One transaction.** With `close_for_lost_entry` made to fail during the final receipt, everything rolls back. Nami's receipt isn't recorded, the trade stays accepted, and no quantities change.
+2. **The completion message.** After the real final receipt, Nami sees: "Both receipts confirmed. Sniper King (Ungraded) was added to your collection and Captain Redbeard (PSA 9.5) was removed." The trade is Completed, with `completed_at` set.
+3. **Exact counts:**
+   - Nami's Redbeard PSA 9.5 goes from 2 to 1.
+   - Nami's Sniper King is raised to 2.
+   - Usopp's Sniper King entry is deleted.
+   - Usopp gets a new Redbeard **PSA 9.5** entry. His Ungraded Redbeard stays at 1.
+4. **Other reservations are kept.** Nami's remaining PSA 9.5 copy is still reserved, and the other trade is still accepted and still linked to that entry.
+5. **Listings and offers.** This trade's listing is **Completed**. Usopp's own listing, Zoro's offer on it, and Usopp's offer on Zoro's listing all close as "card no longer available".
+6. **Retries.** Retrying either receipt is refused with "This trade is complete. Nothing changed." and the quantities don't change.
+7. **History.** The test checks what each page shows after Usopp's entry is gone:
+   - On the trade page, both participants see the Completed stamp, both grades, "Completed: cards swapped", the read-only notice and no Confirm receipt button.
+   - Trade history shows the Completed stamp.
+   - Nami's listing page shows a Completed stamp, "Traded with usopp on …" and a link to the trade.
+   - Usopp sees "Accepted: trade completed".
+
+**Why it fails**
+
+It fails at the first check: `AssertionError: RuntimeError not raised`. No swap code runs yet, so `close_for_lost_entry` is never called and there's nothing to roll back. With that check removed, it would fail next on the trade staying accepted instead of becoming Completed.
+
+**What passing will prove**
+
+The final receipt, both collection updates, the trade's completion and the listing's completion happen together in one transaction or not at all. The counts and grades are exact. Last-copy cleanup closes only what needed the lost copy and leaves other trades' reservations alone. A retry changes nothing, and history stays readable.
+
+**Planned fix**
+
+Inside `confirm_receipt()`'s transaction, right after it records the receipt:
+
+1. A conditional update from accepted to completed, which requires both received times. Only if that changes a row does the swap run.
+2. For each side, a conditional decrement of the outgoing entry, then raising the matching incoming entry or creating one at the trade's grade.
+3. At 0, `close_for_lost_entry()` runs and the entry is deleted.
+4. The listing moves from In trade to Completed.
+5. A "Traded with … on …" note on the owner's listing page.
+
+The test's setup makes a fixed number of database writes, so it runs as an ordinary `TestCase`.
+
+Do you approve this test as written?
+
+**4. User:**
+
+> I approve the test as written. Go ahead with the swap fix. Keep the final receipt, collection changes, cleanup, and trade and listing completion in one transaction. Base last-copy cleanup on the quantities after both sides of the swap. If both collectors trade the same printing at the same grade, their quantities should stay the same, and their entries should stay linked to any other active trades.
+>
+> Once Behaviour 2 passes, run the suite and then run Behaviour 3’s overlapping-receipts test on separate connections to the same file-backed SQLite database. Report the result before making any further implementation changes. If it passes on the first run, that’s fine.
+
+**Claude:**
+
+Behaviour 3 **passed on its first run**. I haven't made any implementation changes since.
+
+**Behaviour 2: what made it pass**
+
+`confirm_receipt()` now calls `_complete_if_both_received()` inside the same `@transaction.atomic` block, which is IMMEDIATE on SQLite. In order:
+
+1. **Completion:** a conditional update moves the trade from accepted to completed, and only if both receipt times are set. Only when it changes a row does anything else run. That's the exactly-once guard.
+2. **Incoming copies first, for both sides:** each receiver's matching entry, at the trade's printing and grade, is raised by one, or created.
+3. **Outgoing copies next, for both sides:** a conditional decrement that requires `quantity ≥ 1 + copies reserved by other active trades`. If it fails, or an outgoing entry is missing, a `TradeRefused` rolls back everything, including the receipt.
+4. **Listing:** the trade's listing moves from In trade to Completed.
+5. **Last-copy cleanup, on the quantities after both sides of the swap:** an outgoing entry at 0 runs `close_for_lost_entry()` and is deleted. A same-printing, same-grade trade nets to zero, so it never reaches 0 and keeps its links.
+6. **Listing page:** the owner's listing page shows "Traded with usopp on …, for Sniper King (Ungraded)" and a link to the trade.
+
+I believe this implements the behaviour rather than just satisfying the test. The extra same-printing test below exercises a case the approved test doesn't.
+
+**Extra test (not TDD), passing:** `SamePrintingSwapTests` trades an Ungraded Redbeard for an Ungraded Redbeard. It checks:
+
+- Both entries keep their pk and quantity.
+- Usopp's other copy stays reserved in his accepted trade with Zoro.
+- Nami's pending offer made with her only copy stays pending.
+- The listing ends Completed.
+
+**Full suite:** 206 tests, all passing (107 s).
+
+**Behaviour 3: `OverlappingReceiptTests.test_overlapping_final_receipts_swap_exactly_once`**
+
+- **Setup:** a `TransactionTestCase` on the file-backed SQLite test database. Nami and Usopp each own 2 copies, the trade is accepted, and both cards are marked sent.
+- **Overlap:** two threads, each with its own connection, call `confirm_receipt()` together behind a barrier. A 0.2 s pause after each trade lookup, inside the transaction, widens the window.
+- **Result: passed on the first run (1.9 s).**
+  - Both requests succeeded, both receipts were recorded, and the trade is Completed.
+  - Each collector ended with exactly 1 of each card: one copy moved each way, once.
+  - The listing is Completed.
+
+**One caveat.** Because it passed straight away, this run alone doesn't show that the test would catch a missing lock. Phase 9's acceptance test did show that, by failing under SQLite's default `DEFERRED` mode. I can run the same check here: switch to `DEFERRED` temporarily, confirm this test then fails, and switch back. It would change only settings, not app code, and would be reverted straight away. Shall I?
+
+**Still to do before the browser steps**
+
+- Access tests for the new URLs: POST-only with CSRF, a sign-in redirect for anonymous visitors, and a GET on the sent page that writes nothing.
+- A check that the timeline shows dates and "Not yet".
+- A check that undoing a receipt also clears the Trade Detail button state.
+- `ruff` and the other four checks.
+- Then the browser steps for your approval.
+
+**5. User:**
+
+> Go ahead with the DEFERRED comparison using a temporary test settings file. Keep the project’s IMMEDIATE setting in place, rerun the test under IMMEDIATE afterward, and report what happened in both modes. If DEFERRED fails with “database is locked,” record that exact result.
+>
+> Then finish the access, timeline, and undo-button checks and run all five project checks. For the browser walkthrough, include checking that collections stay unchanged after the first receipt and update exactly once after the second. Wait for my approval before marking Phase 11 complete, committing, or pushing.
+
+**Claude:**
+
+All five checks pass, and Phase 11 is ready for your browser check. I haven't marked it complete, updated the docs, committed or pushed.
+
+**DEFERRED vs IMMEDIATE (overlapping final receipts)**
+
+I ran the comparison from a temporary settings file in the session scratchpad (`deferred_settings.py`). It used its own test database, which I deleted afterwards. `config/settings.py` was not changed.
+
+| Mode | Runs | Result |
+|---|---|---|
+| DEFERRED | 3 | **Failed 3 of 3.** In each run one participant's receipt failed with **`OperationalError('database is locked')`**, and the other got `('ok', 'accepted')`, so the trade never completed. Run 1: usopp locked out. Run 2: nami. Run 3: usopp. |
+| IMMEDIATE (project setting) | 3 | **Passed 3 of 3** (1.9–2.0 s). Both receipts were recorded, the swap ran once, and one copy moved each way. |
+
+So the test does exercise the IMMEDIATE lock. Under DEFERRED, both transactions read first and then collide when they upgrade to a write lock. SQLite refuses the second one at once instead of making it wait.
+
+**Remaining checks added (normal tests, not TDD), all passing**
+
+- **Access:** receipt and undo are POST only, so a GET gets a 405. All three step actions refuse a POST without CSRF with a 403. Anonymous GETs and POSTs redirect to sign-in. Nothing is written.
+- **Confirm page:** it shows the warning, its form POSTs to the sent URL, and "Back, change nothing" links to the trade and writes nothing.
+- **Timeline:** each step shows its date or "Not yet", and a step's date appears once that step happens.
+- **Buttons:**
+  - Before anyone has sent, Mark my card sent shows and Confirm receipt doesn't.
+  - Once you've marked sent, your Mark my card sent button disappears.
+  - Once the other card is marked sent, Confirm receipt appears.
+  - After you confirm, Undo my receipt replaces Confirm receipt, and undoing swaps them back.
+- **Collections change only after the second receipt:** the first receipt shows "The cards swap when nami confirms too." and no quantity changes.
+
+I also added CSS for the timeline and the confirm page.
+
+**The five checks**
+
+- `manage.py check`: no issues.
+- `makemigrations --check --dry-run`: no changes detected.
+- `manage.py test`: **212 tests, OK** (116 s).
+- `ruff check .`: all checks passed.
+- `ruff format --check .`: 81 files already formatted.
+
+**Browser steps**
+
+**Before you start:** run `uv run python manage.py migrate` (applies `trading/0005_trade_steps`), then `uv run python manage.py runserver`. Use demo mode, with three collectors (A, B and C) in separate browsers or private windows.
+
+**1. Setup**
+- As **A**: add Captain Redbeard as **PSA 10** (1 copy) and **Captain Redbeard (Parallel)** as Ungraded (1 copy). List the PSA 10.
+- As **C**: add any card and list it.
+- As **B**: add Captain Redbeard (Parallel) as Ungraded (1 copy, B's last copy). Offer it on **C's** listing, then also on **A's** listing.
+- As **A**: accept B's offer, then open the trade.
+
+**2. Before anything is sent**
+- On Trade Detail, check:
+  - the timeline shows "Accepted" with today's date and "Not yet" for every other step;
+  - Mark my card sent and the Cancel section are both shown.
+- As **B**, check that there's no Confirm receipt button, only "You can confirm receipt once A marks Captain Redbeard sent."
+
+**3. Mark sent, with the warning**
+- As **A**, click **Mark my card sent**.
+  - Check that the page warns that confirming **permanently locks cancellation for both of you**.
+  - Click **Back, change nothing**. Check that the timeline still shows "Not yet" for A's sent step.
+- Click Mark my card sent again and confirm.
+- Check that the timeline shows the date and the Cancel section is replaced by "can no longer be cancelled".
+- As **B**, Refresh trade and check the Cancel section is gone for B too.
+
+**4. Receipt and undo**
+- As **B**, click **Confirm receipt**, then **Undo my receipt**. Check that Confirm receipt comes back and the timeline step returns to "Not yet".
+- Confirm receipt again.
+
+**5. Collections unchanged after the first receipt**
+- **A's My Collection:** Redbeard PSA 10 is 1 copy, reserved. The Parallel is 1 copy.
+- **B's My Collection:** the Parallel is 1 copy, reserved.
+- Nothing has moved yet.
+
+**6. The second receipt**
+- As **B**, Mark my card sent and confirm.
+- As **A**, Refresh trade, then **Confirm receipt**. Check the message: "Both receipts confirmed. Captain Redbeard (Parallel) (Ungraded) was added to your collection and Captain Redbeard (PSA 10) was removed."
+
+**7. Collections updated exactly once**
+- **A:** the Redbeard PSA 10 entry is gone, and the Parallel is now **2** copies (the existing entry was raised).
+- **B:** the Parallel entry is gone, and a new **Captain Redbeard PSA 10** entry has 1 copy (the grade carried over).
+- Reload both collections a couple of times and check that nothing changes again.
+- Retry the swap: as B, go Back in the browser to the trade page from before the swap and click Confirm receipt again. Check you see "This trade is complete. Nothing changed." and the collections stay the same.
+
+**8. Completed screens**
+- On Trade Detail, for both A and B, check:
+  - the **Completed** stamp;
+  - every timeline step has a date, ending with "Completed: cards swapped";
+  - the thread shows "This thread is read-only because the trade is completed.";
+  - there are no step buttons.
+- On Listings, for both, check the trade appears under **Trade history** with a Completed stamp.
+- As **B**, under Your offers, check the offer on A's listing shows "Accepted: trade completed", and the offer on C's listing shows "Closed: card no longer available".
+- As **A**, open the listing. Check it shows the **Completed** stamp and "Traded with B on … for Captain Redbeard (Parallel) (Ungraded)", with a link to the trade.
+- As **C**, check that B's offer no longer appears as pending on C's listing.
+
+**9. Privacy**
+- As **C**, open the trade URL. Check you get a 404.
+
+Once you confirm these pass, I'll do the remaining steps:
+
+- Write `docs/verification/phase-11.md`, including the DEFERRED/IMMEDIATE results.
+- Update the plan: status, the new URLs and Phase 11's notes.
+- Update HANDOFF.md and PROMPTS.md.
+- Commit and push, only after your go-ahead.
+
+**6. User:**
+
+> Everything worked in my browser review. Go ahead and wrap up Phase 11. Record my overall approval and the overlapping-receipts test results in docs/verification/phase-11.md. Update the plan, README, PROMPTS.md, and HANDOFF.md so Phase 12 is next.
+>
+> Rerun all five checks, stage the intended files by name, and scan the staged changes for secrets. Keep .env, local and test databases, and private trade messages out of the commit. If everything passes, commit and push Phase 11, report the commit hash, and stop before starting Phase 12.
+
+### Summary
+
+- **Outcome:** Phase 11 is complete.
+  - **Marking sent:** each collector marks their own card sent through a server-side confirmation page that warns this permanently locks cancellation for both. A sent mark can't be undone.
+  - **Receipt:** confirming receipt needs the other card to be marked sent. Undo my receipt is a separate button, usable until both have confirmed.
+  - **Cancellation** is refused inside its own conditional update once any card is marked sent or received.
+  - **The swap:** the second receipt swaps one copy each way, at its grade, in the same transaction. A conditional update from accepted to completed makes it run exactly once. Both incoming copies are added before either outgoing copy is taken, and last-copy cleanup runs on the quantities after both sides. Copies reserved by other active trades are kept. The listing ends Completed.
+  - **The timeline** shows each step with its date or "Not yet", and a completed thread is read-only.
+  - **Checks:** 212 tests (up from 203). The overlapping-receipts test passed 3 of 3 under `IMMEDIATE` and failed 3 of 3 under a temporary `DEFERRED` settings file with `OperationalError('database is locked')`. The user verified everything in the browser.
+- **Deviations:**
+  - The user accepted every recommendation (decisions 1–5) and the three TDD behaviours.
+  - At RED 1 the user changed step 7 of the step-order test to use a completed-trade fixture, leaving the transition to Completed for Behaviour 2.
+  - At RED 2 the user added the rule that last-copy cleanup uses the quantities after both sides, and that a same-printing, same-grade trade keeps its quantities and links. That led to the incoming-first order and `SamePrintingSwapTests`.
+  - The user asked for the DEFERRED comparison from a temporary settings file, and for a browser check that collections change only after the second receipt.
+- **Sideways:**
+  - Behaviour 3 passed on its first run, so on its own it didn't show it needed the lock. The DEFERRED comparison settled that.
+  - Ruff flagged one long line and three files to reformat. One was a docstring starting with a quoted word, which was reworded.
+  - The first README draft said an admin could resolve a stuck trade in Django admin. `Trade` isn't registered there, so that sentence was replaced with the plain limitation before it was saved to the commit.
+
+## Phase 10 — Trade Detail, messaging, and cancellation
+
+Transcript note: The attempt to write the verbatim transcript was interrupted. This summary was added after the Phase 10 commit.
+
+- Added private Trade Detail pages and plain-text messaging for both participants.
+- Either participant can cancel with a reason. Cancelling releases both reservations, makes the thread read-only, and reopens the listing if a copy is available. Previously declined offers stay declined.
+- Browser feedback led to an Active trades section for both participants, separate areas for your listings and other collectors' listings, and a fix for Refresh trade. The user approved the changes after retesting.
+- All five checks passed, including 203 tests. Phase 10 was committed as e01d771 and pushed to main. The staged secret scan found no secrets, and local environment and database files were excluded.
+- Phase 11 is next.
+
 ## 2026-12-06 — /implement Phase 9: accepting offers, reservations and the overlapping-acceptance test
 
 ### Transcript

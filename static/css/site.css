@@ -401,6 +401,15 @@ a.btn { text-decoration: none; display: inline-block; }
 .message-form, .cancel-form { margin-top: 12px; }
 .refresh-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
 
+/* Trade Detail: sent and received steps (Phase 11). Pending steps say "Not yet" in words. */
+.trade-steps { margin-top: 32px; max-width: 720px; }
+.trade-timeline { padding: 12px 12px 12px 36px; margin: 0 0 12px; }
+.trade-timeline li { margin: 4px 0; }
+.timeline-pending { color: var(--muted); font-style: italic; }
+.trade-actions form, .trade-actions p { margin: 8px 0; }
+.confirm-sent { max-width: 720px; padding: 16px 20px; }
+.confirm-sent form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; }
+
 /* Listings page: managing your own cards and trades vs browsing others' */
 .page-section { margin-top: 40px; padding-top: 16px; border-top: 3px solid var(--paper-edge); }
 .page-section > h2 { margin-top: 0; }

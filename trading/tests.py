@@ -19,7 +19,14 @@ from collection.models import CollectionEntry
 from collection.tests import make_variant, message_texts
 
 from .models import Listing, Offer, Trade, TradeMessage
-from .services import OfferRefused, accept_offer, make_offer
+from .services import (
+    OfferRefused,
+    accept_offer,
+    confirm_receipt,
+    make_offer,
+    mark_sent,
+    participant_trades,
+)
 
 User = get_user_model()
 
@@ -2244,3 +2251,512 @@ class CancelTradeTests(OfferTestCase):
             (Trade.CANCELLED, zoro_user, Listing.OPEN),
         )
         self.assertEqual(free_copies(self.offered_entry), 1)
+
+
+class TradeStepTestCase(TradeTestCase):
+    """Shared helpers for the sent and received steps. It has no tests of its own."""
+
+    def step_urls(self, trade=None):
+        pk = (trade or self.trade).pk
+        return {
+            "sent": reverse("trades:sent", args=[pk]),
+            "received": reverse("trades:received", args=[pk]),
+            "undo": reverse("trades:received_undo", args=[pk]),
+            "cancel": reverse("trades:cancel", args=[pk]),
+            "page": reverse("trades:detail", args=[pk]),
+        }
+
+    def step(self, client, name, trade=None):
+        return client.post(self.step_urls(trade)[name], follow=True)
+
+    def steps_state(self):
+        self.trade.refresh_from_db()
+        return {
+            field: getattr(self.trade, field)
+            for field in (
+                "status",
+                "owner_sent_at",
+                "maker_sent_at",
+                "owner_received_at",
+                "maker_received_at",
+            )
+        }
+
+
+class TradeStepOrderTests(TradeStepTestCase):
+    def test_steps_happen_in_order_sent_is_permanent_and_cancelling_locks(self):
+        """Phase 11, TDD behaviour 1."""
+        urls = self.step_urls()
+        not_sent_yet = (
+            "You can't confirm receipt yet: nami hasn't marked Captain Redbeard sent. "
+            "Nothing changed."
+        )
+        locked = (
+            "A card has been marked sent, so this trade can no longer be cancelled. "
+            "Nothing changed."
+        )
+
+        # Usopp can't confirm receipt before Nami marks her card sent.
+        response = self.step(self.maker_client, "received")
+        self.assertIn(not_sent_yet, message_texts(response))
+        self.assertIsNone(self.steps_state()["maker_received_at"])
+
+        # Mark my card sent opens a warning page first; opening it writes nothing.
+        page = self.owner_client.get(urls["sent"])
+        self.assertContains(
+            page, "confirming permanently locks cancellation for both of you", status_code=200
+        )
+        self.assertIsNone(self.steps_state()["owner_sent_at"])
+
+        # Nami confirms. Her sent mark is recorded and can't be marked again.
+        self.step(self.owner_client, "sent")
+        sent_at = self.steps_state()["owner_sent_at"]
+        self.assertIsNotNone(sent_at)
+        response = self.step(self.owner_client, "sent")
+        self.assertIn(
+            "You already marked your card sent. Nothing changed.", message_texts(response)
+        )
+        self.assertEqual(self.steps_state()["owner_sent_at"], sent_at)
+
+        # Cancelling is now locked for both participants: refused with a
+        # message, no change, no thread post, and no Cancel section shown.
+        for client in (self.owner_client, self.maker_client):
+            response = client.post(urls["cancel"], {"reason": "Changed my mind"}, follow=True)
+            self.assertIn(locked, message_texts(response))
+            self.assertNotContains(response, 'id="cancel-heading"')
+        self.assertEqual(self.steps_state()["status"], Trade.ACCEPTED)
+        self.assertFalse(TradeMessage.objects.exists())
+
+        # Nami can't confirm receipt until Usopp marks his card sent.
+        response = self.step(self.owner_client, "received")
+        self.assertIn(
+            "You can't confirm receipt yet: usopp hasn't marked Sniper King sent. Nothing changed.",
+            message_texts(response),
+        )
+        self.assertIsNone(self.steps_state()["owner_received_at"])
+
+        # Usopp confirms receipt, undoes it, and confirms again.
+        self.step(self.maker_client, "received")
+        self.assertIsNotNone(self.steps_state()["maker_received_at"])
+        self.step(self.maker_client, "undo")
+        self.assertIsNone(self.steps_state()["maker_received_at"])
+        self.step(self.maker_client, "received")
+        self.assertIsNotNone(self.steps_state()["maker_received_at"])
+
+        # Once both have confirmed, the trade is completed and Usopp's receipt
+        # can no longer be undone. Completion itself is TDD behaviour 2, so this
+        # step stands in a completed trade directly.
+        now = timezone.now()
+        Trade.objects.filter(pk=self.trade.pk).update(
+            status=Trade.COMPLETED, maker_sent_at=now, owner_received_at=now, completed_at=now
+        )
+        state = self.steps_state()
+        response = self.step(self.maker_client, "undo")
+        self.assertIn(
+            "This trade is complete, so receipts can no longer be undone. Nothing changed.",
+            message_texts(response),
+        )
+        self.assertEqual(self.steps_state(), state)
+
+        # A third collector gets a 404 for every step, and nothing changes.
+        self.assertEqual(self.third_client.get(urls["sent"]).status_code, 404)
+        for name in ("sent", "received", "undo"):
+            self.assertEqual(self.third_client.post(urls[name]).status_code, 404)
+        self.assertEqual(self.steps_state(), state)
+
+
+class TradeStepAccessTests(TradeStepTestCase):
+    def test_steps_are_csrf_protected_posts_and_need_sign_in(self):
+        urls = self.step_urls()
+        # Receipt and undo are POST only. The sent page answers GET with the
+        # warning, but only a POST marks the card sent.
+        for name in ("received", "undo"):
+            self.assertEqual(self.owner_client.get(urls[name]).status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.owner)
+        for name in ("sent", "received", "undo"):
+            self.assertEqual(strict.post(urls[name]).status_code, 403)
+        anonymous = Client()
+        for name in ("sent", "received", "undo"):
+            for response in (anonymous.get(urls[name]), anonymous.post(urls[name])):
+                self.assertRedirects(
+                    response,
+                    f"{reverse('accounts:login')}?next={urls[name]}",
+                    fetch_redirect_response=False,
+                )
+        state = self.steps_state()
+        self.assertEqual(
+            state,
+            {
+                "status": Trade.ACCEPTED,
+                "owner_sent_at": None,
+                "maker_sent_at": None,
+                "owner_received_at": None,
+                "maker_received_at": None,
+            },
+        )
+
+    def test_the_confirm_page_warns_and_its_back_link_changes_nothing(self):
+        urls = self.step_urls()
+        page = self.maker_client.get(urls["sent"])
+        self.assertContains(page, "<h1>Mark your card sent?</h1>", html=True)
+        self.assertContains(page, "Sniper King")
+        self.assertContains(page, f'<form method="post" action="{urls["sent"]}">')
+        self.assertContains(page, f'href="{urls["page"]}"')
+        self.assertContains(page, "Back, change nothing")
+        self.assertIsNone(self.steps_state()["maker_sent_at"])
+
+
+class TradeStepScreensTests(TradeStepTestCase):
+    def test_the_timeline_shows_each_step_with_its_date_or_not_yet(self):
+        page = self.owner_client.get(self.step_urls()["page"])
+        timeline = section(page, "steps-heading")
+        today = timezone.localtime(self.trade.accepted_at).strftime("%Y-%m-%d")
+        self.assertIn(f'Accepted</span> · <span class="timeline-date">{today}', timeline)
+        for step in (
+            "nami marked Captain Redbeard sent",
+            "usopp marked Sniper King sent",
+            "nami confirmed receiving Sniper King",
+            "usopp confirmed receiving Captain Redbeard",
+            "Completed: cards swapped",
+        ):
+            self.assertIn(f'{step}</span> · <span class="timeline-pending">Not yet', timeline)
+
+        self.step(self.owner_client, "sent")
+        timeline = section(self.maker_client.get(self.step_urls()["page"]), "steps-heading")
+        self.assertIn(
+            f'nami marked Captain Redbeard sent</span> · <span class="timeline-date">{today}',
+            timeline,
+        )
+
+    def test_the_buttons_follow_each_participants_own_steps(self):
+        urls = self.step_urls()
+
+        def buttons(client):
+            return section(client.get(urls["page"]), "steps-heading")
+
+        # Before anything: each can mark sent; neither can confirm receipt yet.
+        for client, other, card in (
+            (self.owner_client, "usopp", "Sniper King"),
+            (self.maker_client, "nami", "Captain Redbeard"),
+        ):
+            html = buttons(client)
+            self.assertIn(f'href="{urls["sent"]}"', html)
+            self.assertIn(f"You can confirm receipt once {other} marks {card} sent.", html)
+            self.assertNotIn("Confirm receipt</button>", html)
+
+        # Nami marks sent: she no longer sees the button; Usopp can confirm receipt.
+        self.step(self.owner_client, "sent")
+        self.assertNotIn(f'href="{urls["sent"]}"', buttons(self.owner_client))
+        self.assertIn("You marked Captain Redbeard sent on", buttons(self.owner_client))
+        html = buttons(self.maker_client)
+        self.assertIn(f'action="{urls["received"]}"', html)
+        self.assertIn("Confirm receipt</button>", html)
+        self.assertNotIn("Undo my receipt", html)
+
+        # Usopp confirms: Undo my receipt takes Confirm receipt's place.
+        self.step(self.maker_client, "received")
+        html = buttons(self.maker_client)
+        self.assertIn(f'action="{urls["undo"]}"', html)
+        self.assertIn("Undo my receipt</button>", html)
+        self.assertNotIn("Confirm receipt</button>", html)
+
+        # Undo puts Confirm receipt back and removes Undo.
+        response = self.step(self.maker_client, "undo")
+        self.assertIn("Your receipt confirmation was undone.", message_texts(response))
+        html = buttons(self.maker_client)
+        self.assertIn("Confirm receipt</button>", html)
+        self.assertNotIn("Undo my receipt", html)
+
+    def test_the_collections_change_only_after_the_second_receipt(self):
+        def quantities():
+            return sorted(CollectionEntry.objects.values_list("owner__username", "quantity"))
+
+        before = quantities()
+        self.step(self.owner_client, "sent")
+        self.step(self.maker_client, "sent")
+        response = self.step(self.maker_client, "received")
+        self.assertIn(
+            "You confirmed receiving Captain Redbeard. The cards swap when nami confirms too.",
+            message_texts(response),
+        )
+        self.assertEqual(quantities(), before)
+
+        self.step(self.owner_client, "received")
+        self.trade.refresh_from_db()
+        self.assertEqual(self.trade.status, Trade.COMPLETED)
+        self.assertEqual(
+            sorted(
+                CollectionEntry.objects.values_list("owner__username", "variant__name", "quantity")
+            ),
+            [("nami", "Sniper King", 1), ("usopp", "Captain Redbeard", 1)],
+        )
+
+
+class TradeSwapTests(TradeStepTestCase):
+    def setUp(self):
+        """Nami trades one of two Captain Redbeard PSA 9.5 for Usopp's only Sniper King.
+
+        - Nami already owns one Ungraded Sniper King, so hers is raised to 2.
+        - Usopp owns an Ungraded Captain Redbeard, which isn't the same grade,
+          so a new PSA 9.5 entry is created for him.
+        - Usopp's Sniper King is his last copy: its entry is deleted, its open
+          listing (with Zoro's pending offer on it) and his pending offer on
+          Zoro's listing close as "card no longer available".
+        - Nami's other PSA 9.5 copy is reserved in a second active trade, with
+          Zoro, which must be left alone.
+        """
+        OfferTestCase.setUp(self)
+        self.third = User.objects.create_user(username="zoro", password="x")
+        self.third_client = Client()
+        self.third_client.force_login(self.third)
+
+        # Replace the shared Ungraded listing with Nami's 2 PSA 9.5 copies.
+        self.listing.delete()
+        self.listed_entry.delete()
+        self.listed_entry = self.make_entry(
+            self.owner, self.variant, quantity=2, company="PSA", grade="9.5"
+        )
+        self.listing = self.make_listing(self.listed_entry)
+        self.nami_sniper = self.make_entry(self.owner, self.sniper, quantity=1)
+        self.usopp_redbeard = self.make_entry(self.maker, self.variant, quantity=1)
+
+        # Usopp's only Sniper King is also listed, with Zoro offering on it, and
+        # also offered on Zoro's own listing. Pending offers reserve nothing.
+        self.usopp_listing = self.make_listing(self.offered_entry)
+        zoro_card = self.make_entry(self.third, self.sniper, company="CGC", grade="8")
+        self.zoro_offer_on_usopp = make_offer(self.third, self.usopp_listing.pk, zoro_card.pk)
+        zoro_listing = self.make_listing(self.make_entry(self.third, self.variant))
+        self.usopp_offer_on_zoro = make_offer(self.maker, zoro_listing.pk, self.offered_entry.pk)
+
+        # This trade: Nami accepts Usopp's Sniper King for one PSA 9.5 Redbeard.
+        self.trade = accept_offer(
+            self.owner, make_offer(self.maker, self.listing.pk, self.offered_entry.pk).pk
+        )
+        # The second active trade: Nami offers her other PSA 9.5 copy on
+        # another of Zoro's listings, and Zoro accepts.
+        zoro_second = self.make_listing(self.make_entry(self.third, self.sniper, quantity=1))
+        self.other_trade = accept_offer(
+            self.third, make_offer(self.owner, zoro_second.pk, self.listed_entry.pk).pk
+        )
+
+    def quantities(self):
+        """Every collection entry as (owner, card, grade) -> quantity."""
+        return {
+            (e.owner.username, e.variant.name, e.grade_label): e.quantity
+            for e in CollectionEntry.objects.select_related("owner", "variant")
+        }
+
+    def test_both_receipts_swap_one_copy_each_way_once_in_one_transaction(self):
+        """Phase 11, TDD behaviour 2."""
+        before = self.quantities()
+        self.step(self.owner_client, "sent")
+        self.step(self.maker_client, "sent")
+        self.step(self.maker_client, "received")
+
+        # If anything in the final step fails, the whole transaction rolls back:
+        # the final receipt isn't recorded and no collection changes.
+        with mock.patch("trading.services.close_for_lost_entry", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                confirm_receipt(self.owner, self.trade.pk)
+        state = self.steps_state()
+        self.assertEqual((state["status"], state["owner_received_at"]), (Trade.ACCEPTED, None))
+        self.assertEqual(self.quantities(), before)
+
+        # Nami confirms receipt: the second receipt completes the trade.
+        response = self.step(self.owner_client, "received")
+        self.assertIn(
+            "Both receipts confirmed. Sniper King (Ungraded) was added to your collection "
+            "and Captain Redbeard (PSA 9.5) was removed.",
+            message_texts(response),
+        )
+        self.trade.refresh_from_db()
+        self.assertEqual(self.trade.status, Trade.COMPLETED)
+        self.assertIsNotNone(self.trade.completed_at)
+
+        # One copy out and one in for each collector, at its grade.
+        expected = dict(before)
+        expected[("nami", "Captain Redbeard", "PSA 9.5")] = 1  # 2 - 1
+        expected[("nami", "Sniper King", "Ungraded")] = 2  # existing entry raised
+        del expected[("usopp", "Sniper King", "Ungraded")]  # last copy, deleted at 0
+        expected[("usopp", "Captain Redbeard", "PSA 9.5")] = 1  # new entry, grade kept
+        self.assertEqual(self.quantities(), expected)
+        # Usopp's Ungraded Redbeard is a separate entry and is untouched.
+        self.usopp_redbeard.refresh_from_db()
+        self.assertEqual(self.usopp_redbeard.quantity, 1)
+
+        # Nami's remaining PSA 9.5 copy is still reserved in the other trade.
+        self.listed_entry.refresh_from_db()
+        self.assertEqual(free_copies(self.listed_entry), 0)
+        self.other_trade.refresh_from_db()
+        self.assertEqual(self.other_trade.status, Trade.ACCEPTED)
+        self.assertEqual(self.other_trade.maker_entry, self.listed_entry)
+
+        # This trade's listing ends Completed. Everything that needed Usopp's
+        # last Sniper King closes as "card no longer available".
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.status, Listing.COMPLETED)
+        self.usopp_listing.refresh_from_db()
+        self.assertEqual(
+            (self.usopp_listing.status, self.usopp_listing.closed_reason),
+            (Listing.CLOSED, Listing.UNAVAILABLE),
+        )
+        for offer in (self.zoro_offer_on_usopp, self.usopp_offer_on_zoro):
+            offer.refresh_from_db()
+            self.assertEqual(offer.status, Offer.CLOSED)
+        self.assertEqual(self.trade.offer.status, Offer.ACCEPTED)
+
+        # Retrying either receipt changes nothing.
+        after = self.quantities()
+        for client in (self.owner_client, self.maker_client):
+            response = self.step(client, "received")
+            self.assertIn("This trade is complete. Nothing changed.", message_texts(response))
+        self.assertEqual(self.quantities(), after)
+
+        # History still shows both printings and grades after Usopp's entry is gone.
+        self.trade.refresh_from_db()
+        self.assertIsNone(self.trade.maker_entry)
+        for client in (self.owner_client, self.maker_client):
+            page = client.get(self.step_urls()["page"])
+            self.assertContains(page, '<span class="stamp" id="trade-status">Completed</span>')
+            self.assertContains(page, "<strong>Grade:</strong> PSA 9.5")
+            self.assertContains(page, "<strong>Grade:</strong> Ungraded")
+            self.assertContains(page, "Completed: cards swapped")
+            self.assertContains(page, "This thread is read-only because the trade is completed.")
+            self.assertNotContains(page, "Confirm receipt")
+            history = section(client.get(reverse("trading:index")), "history-heading")
+            self.assertIn('<span class="stamp">Completed</span>', history)
+            self.assertIn("Sniper King", history)
+        listing_page = self.owner_client.get(reverse("trading:detail", args=[self.listing.pk]))
+        self.assertContains(listing_page, '<span class="stamp">Completed</span>')
+        self.assertContains(listing_page, "Traded with usopp on")
+        self.assertContains(listing_page, f'href="{self.step_urls()["page"]}"')
+        maker_index = self.maker_client.get(reverse("trading:index"))
+        self.assertContains(maker_index, "Accepted: trade completed")
+
+
+class SamePrintingSwapTests(TradeStepTestCase):
+    def setUp(self):
+        """Nami and Usopp trade an Ungraded Captain Redbeard for an Ungraded Captain Redbeard.
+
+        Nami's only copy is listed, and she also has a pending offer made with
+        it on Zoro's listing. Usopp has 2 copies: one offered here and one
+        reserved in an accepted trade with Zoro.
+        """
+        OfferTestCase.setUp(self)
+        self.third = User.objects.create_user(username="zoro", password="x")
+        self.usopp_redbeard = self.make_entry(self.maker, self.variant, quantity=2)
+        zoro_listing = self.make_listing(self.make_entry(self.third, self.sniper))
+        self.nami_offer_on_zoro = make_offer(self.owner, zoro_listing.pk, self.listed_entry.pk)
+        zoro_second = self.make_listing(
+            self.make_entry(self.third, self.sniper, company="PSA", grade="10")
+        )
+        self.usopp_other_trade = accept_offer(
+            self.third, make_offer(self.maker, zoro_second.pk, self.usopp_redbeard.pk).pk
+        )
+        self.trade = accept_offer(
+            self.owner, make_offer(self.maker, self.listing.pk, self.usopp_redbeard.pk).pk
+        )
+
+    def test_same_printing_and_grade_keeps_both_entries_quantities_and_links(self):
+        for client in (self.owner_client, self.maker_client):
+            self.step(client, "sent")
+        for client in (self.maker_client, self.owner_client):
+            self.step(client, "received")
+        self.trade.refresh_from_db()
+        self.assertEqual(self.trade.status, Trade.COMPLETED)
+
+        # Same entries, same quantities: neither touched 0, so nothing was deleted.
+        for entry, quantity, free in ((self.listed_entry, 1, 1), (self.usopp_redbeard, 2, 1)):
+            entry.refresh_from_db()
+            self.assertEqual((entry.quantity, free_copies(entry)), (quantity, free))
+        self.assertEqual(
+            (self.trade.owner_entry, self.trade.maker_entry),
+            (self.listed_entry, self.usopp_redbeard),
+        )
+        # Usopp's other trade still reserves his other copy, and Nami's pending
+        # offer made with her copy stays pending.
+        self.usopp_other_trade.refresh_from_db()
+        self.assertEqual(
+            (self.usopp_other_trade.status, self.usopp_other_trade.maker_entry),
+            (Trade.ACCEPTED, self.usopp_redbeard),
+        )
+        self.nami_offer_on_zoro.refresh_from_db()
+        self.assertEqual(self.nami_offer_on_zoro.status, Offer.PENDING)
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.status, Listing.COMPLETED)
+
+
+class OverlappingReceiptTests(TransactionTestCase):
+    """Both final receipts at once, on separate database connections, one per thread.
+
+    TransactionTestCase commits each write, so the threads' connections really
+    share the file-backed test database and its IMMEDIATE write lock.
+    """
+
+    def test_overlapping_final_receipts_swap_exactly_once(self):
+        """Phase 11, TDD behaviour 3."""
+        owner = User.objects.create_user(username="nami", password="x")
+        maker = User.objects.create_user(username="usopp", password="x")
+        redbeard = make_variant()
+        sniper = make_variant(provider_id="demo-st99-001", name="Sniper King", number="ST99-001")
+        listed = CollectionEntry.objects.create(owner=owner, variant=redbeard, quantity=2)
+        offered = CollectionEntry.objects.create(owner=maker, variant=sniper, quantity=2)
+        listing = Listing.objects.create(owner=owner, variant=redbeard, entry=listed)
+        trade = accept_offer(owner, make_offer(maker, listing.pk, offered.pk).pk)
+        mark_sent(owner, trade.pk)
+        mark_sent(maker, trade.pk)
+
+        # Both start together. A short pause after each trade lookup widens the
+        # window in which, without the write lock, each would see the other's
+        # receipt missing, or both would see both receipts and swap twice.
+        start = threading.Barrier(2)
+        results = {}
+        real_lookup = participant_trades
+
+        def slow_lookup(user):
+            trades = real_lookup(user)
+            time.sleep(0.2)
+            return trades
+
+        def receive(user):
+            try:
+                start.wait(timeout=5)
+                results[user.username] = ("ok", confirm_receipt(user, trade.pk).status)
+            except Exception as error:  # noqa: BLE001 - reported by the assertions below
+                results[user.username] = ("error", repr(error))
+            finally:
+                connection.close()  # this thread's own connection
+
+        with mock.patch("trading.services.participant_trades", side_effect=slow_lookup):
+            threads = [threading.Thread(target=receive, args=(user,)) for user in (owner, maker)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+        # Both receipts are recorded, one of them completes the trade, and
+        # neither request fails.
+        self.assertEqual(sorted(outcome for outcome, _ in results.values()), ["ok", "ok"], results)
+        self.assertIn(Trade.COMPLETED, [status for _, status in results.values()], results)
+        trade.refresh_from_db()
+        self.assertEqual(trade.status, Trade.COMPLETED)
+        self.assertIsNotNone(trade.owner_received_at)
+        self.assertIsNotNone(trade.maker_received_at)
+
+        # Exactly one copy moved each way.
+        quantities = {
+            (e.owner.username, e.variant.name): e.quantity
+            for e in CollectionEntry.objects.select_related("owner", "variant")
+        }
+        self.assertEqual(
+            quantities,
+            {
+                ("nami", "Captain Redbeard"): 1,
+                ("nami", "Sniper King"): 1,
+                ("usopp", "Sniper King"): 1,
+                ("usopp", "Captain Redbeard"): 1,
+            },
+        )
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.COMPLETED)

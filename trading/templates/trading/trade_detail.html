@@ -27,6 +27,43 @@
     </section>
   </div>
 
+  <section aria-labelledby="steps-heading" class="trade-steps">
+    <h2 id="steps-heading">Sent and received</h2>
+    <ol class="paper-panel trade-timeline">
+      {% for description, when in trade.timeline %}
+        <li><span class="timeline-step">{{ description }}</span> · {% if when %}<span class="timeline-date">{{ when|date:"Y-m-d H:i" }}</span>{% else %}<span class="timeline-pending">Not yet</span>{% endif %}</li>
+      {% endfor %}
+    </ol>
+
+    {% if trade.status == "accepted" %}
+      <div class="trade-actions">
+        {% if steps.my_sent %}
+          <p>You marked {{ steps.my_card.name }} sent on {{ steps.my_sent|date:"Y-m-d" }}.</p>
+        {% else %}
+          <p><a class="btn" href="{% url 'trades:sent' trade.pk %}">Mark my card sent</a> <span class="offer-note">You'll be asked to confirm. Once you do, neither of you can cancel.</span></p>
+        {% endif %}
+
+        {% if steps.my_received %}
+          <form method="post" action="{% url 'trades:received_undo' trade.pk %}">
+            {% csrf_token %}
+            <p>You confirmed receiving {{ steps.their_card.name }} on {{ steps.my_received|date:"Y-m-d" }}. The cards swap when {{ other.username }} confirms too.</p>
+            <button type="submit" class="btn btn-secondary">Undo my receipt</button>
+          </form>
+        {% elif steps.other_sent %}
+          <form method="post" action="{% url 'trades:received' trade.pk %}">
+            {% csrf_token %}
+            <p>{{ other.username }} marked {{ steps.their_card.name }} sent. Confirm once it's in your hands.</p>
+            <button type="submit" class="btn">Confirm receipt</button>
+          </form>
+        {% else %}
+          <p class="offer-note">You can confirm receipt once {{ other.username }} marks {{ steps.their_card.name }} sent.</p>
+        {% endif %}
+      </div>
+    {% elif trade.status == "completed" %}
+      <p class="notice">Both receipts were confirmed on {{ trade.completed_at|date:"Y-m-d" }}, and one copy moved each way between your collections.</p>
+    {% endif %}
+  </section>
+
   <section aria-labelledby="thread-heading" class="trade-thread" id="thread">
     <h2 id="thread-heading">Messages</h2>
     <p class="offer-note">Only you and {{ other.username }} can see these messages. Use them to arrange a meetup or shipping.</p>
@@ -65,7 +102,9 @@
     {% endif %}
   </section>
 
-  {% if trade.status == "accepted" %}
+  {% if trade.status == "accepted" and trade.has_started %}
+    <p class="notice" id="cancel-locked">A card has been marked sent, so this trade can no longer be cancelled.</p>
+  {% elif trade.status == "accepted" %}
     <section aria-labelledby="cancel-heading" class="trade-cancel">
       <h2 id="cancel-heading">Cancel this trade</h2>
       <form method="post" action="{% url 'trades:cancel' trade.pk %}" class="paper-panel cancel-form">

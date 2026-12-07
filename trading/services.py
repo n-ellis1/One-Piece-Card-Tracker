@@ -4,7 +4,7 @@ SQLite, so the write lock is held before anything is read)."""
 from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
-from collection.availability import free_copies
+from collection.availability import free_copies, reserved_copies
 from collection.models import CollectionEntry
 
 from .models import Listing, Offer, Trade, TradeMessage
@@ -330,22 +330,33 @@ def cancel_trade(user, trade_pk, reason):
       the trade was accepted stay declined, so it reopens with no pending
       offers.
 
+    Cancelling is locked once any card is marked sent or received: the
+    conditional update requires all four step fields to be empty.
+
     Raises Trade.DoesNotExist when the user isn't a participant, and
-    TradeRefused when the trade is no longer accepted. The reason is never
-    logged. Returns (trade, listing reopened).
+    TradeRefused when the trade is no longer accepted or has started. The
+    reason is never logged. Returns (trade, listing reopened).
     """
     trade = participant_trades(user).select_related("listing").get(pk=trade_pk)
     now = timezone.now()
+    not_started = {
+        f"{field}__isnull": True for fields in Trade.SIDE_FIELDS.values() for field in fields
+    }
     cancelled = (
         participant_trades(user)
-        .filter(pk=trade.pk, status=Trade.ACCEPTED)
+        .filter(pk=trade.pk, status=Trade.ACCEPTED, **not_started)
         .update(status=Trade.CANCELLED, cancelled_by=user, cancel_reason=reason, cancelled_at=now)
     )
     if not cancelled:
-        trade.refresh_from_db(fields=["status"])
+        trade.refresh_from_db()
         if trade.status == Trade.CANCELLED:
             raise TradeRefused("This trade is already cancelled. Nothing changed.")
-        raise TradeRefused("This trade is complete and can't be cancelled. Nothing changed.")
+        if trade.status == Trade.COMPLETED:
+            raise TradeRefused("This trade is complete and can't be cancelled. Nothing changed.")
+        raise TradeRefused(
+            "A card has been marked sent, so this trade can no longer be cancelled. "
+            "Nothing changed."
+        )
     TradeMessage.objects.create(
         trade=trade, author=user, kind=TradeMessage.CANCELLATION, text=reason
     )
@@ -364,6 +375,178 @@ def cancel_trade(user, trade_pk, reason):
         reopened = False
     trade.refresh_from_db()
     return trade, reopened
+
+
+def _not_in_progress(trade):
+    """The refusal for a step on a trade that is no longer accepted, or None."""
+    if trade.status == Trade.CANCELLED:
+        return TradeRefused("This trade was cancelled. Nothing changed.")
+    if trade.status == Trade.COMPLETED:
+        return TradeRefused("This trade is complete. Nothing changed.")
+    return None
+
+
+@transaction.atomic
+def mark_sent(user, trade_pk):
+    """The participant marks their own card sent or handed over. Permanent.
+
+    A conditional update from accepted with no sent mark yet on the user's
+    side: there is no way to clear a sent mark. Once any card is marked sent,
+    cancel_trade() refuses. Raises Trade.DoesNotExist when the user isn't a
+    participant, and TradeRefused when the trade isn't in progress or the card
+    is already marked sent. Returns the trade.
+    """
+    trade = participant_trades(user).get(pk=trade_pk)
+    sent_field, _ = Trade.SIDE_FIELDS[trade.side(user)]
+    changed = (
+        participant_trades(user)
+        .filter(pk=trade.pk, status=Trade.ACCEPTED, **{f"{sent_field}__isnull": True})
+        .update(**{sent_field: timezone.now()})
+    )
+    trade.refresh_from_db()
+    if not changed:
+        raise _not_in_progress(trade) or TradeRefused(
+            "You already marked your card sent. Nothing changed."
+        )
+    return trade
+
+
+@transaction.atomic
+def confirm_receipt(user, trade_pk):
+    """The participant confirms they received the other card.
+
+    A conditional update from accepted, allowed only once the other card is
+    marked sent and while the user hasn't already confirmed. Raises
+    Trade.DoesNotExist when the user isn't a participant, and TradeRefused
+    otherwise. Returns the trade.
+    """
+    trade = participant_trades(user).select_related("owner", "maker").get(pk=trade_pk)
+    side = trade.side(user)
+    _, received_field = Trade.SIDE_FIELDS[side]
+    other_sent_field, _ = Trade.SIDE_FIELDS[Trade.other_side(side)]
+    changed = (
+        participant_trades(user)
+        .filter(
+            pk=trade.pk,
+            status=Trade.ACCEPTED,
+            **{f"{other_sent_field}__isnull": False, f"{received_field}__isnull": True},
+        )
+        .update(**{received_field: timezone.now()})
+    )
+    trade.refresh_from_db()
+    if not changed:
+        refusal = _not_in_progress(trade)
+        if refusal:
+            raise refusal
+        if getattr(trade, other_sent_field) is None:
+            other = trade.other_participant(user).username
+            card = trade.owner_variant if side == "maker" else trade.maker_variant
+            raise TradeRefused(
+                f"You can't confirm receipt yet: {other} hasn't marked {card.name} sent. "
+                "Nothing changed."
+            )
+        raise TradeRefused("You already confirmed receipt. Nothing changed.")
+    _complete_if_both_received(trade)
+    trade.refresh_from_db()
+    return trade
+
+
+def _complete_if_both_received(trade):
+    """Swap the cards, exactly once, when both receipts are confirmed.
+
+    Runs inside confirm_receipt()'s transaction, so the final receipt, both
+    collection changes, the last-copy cleanup and the trade and listing
+    completion commit together or not at all. The conditional update from
+    accepted to completed is what makes the swap run once: a retry, or a second
+    request that got the write lock later, finds no accepted trade to update.
+    """
+    now = timezone.now()
+    completed = Trade.objects.filter(
+        pk=trade.pk,
+        status=Trade.ACCEPTED,
+        owner_received_at__isnull=False,
+        maker_received_at__isnull=False,
+    ).update(status=Trade.COMPLETED, completed_at=now)
+    if not completed:
+        return
+
+    # Each side: (outgoing entry pk, receiver, incoming variant, company, grade).
+    sides = [
+        (
+            trade.owner_entry_id,
+            trade.maker_id,
+            trade.owner_variant_id,
+            trade.owner_grading_company,
+            trade.owner_grade,
+        ),
+        (
+            trade.maker_entry_id,
+            trade.owner_id,
+            trade.maker_variant_id,
+            trade.maker_grading_company,
+            trade.maker_grade,
+        ),
+    ]
+    # Add both incoming copies first, then take both outgoing copies, so an
+    # entry traded for the same printing at the same grade never touches 0 and
+    # keeps its links to other trades, listings and offers.
+    for _, receiver_id, variant_id, company, grade in sides:
+        incoming, _ = CollectionEntry.objects.get_or_create(
+            owner_id=receiver_id, variant_id=variant_id, grading_company=company, grade=grade
+        )
+        CollectionEntry.objects.filter(pk=incoming.pk).update(quantity=models.F("quantity") + 1)
+    for outgoing_pk, *_ in sides:
+        outgoing = CollectionEntry.objects.filter(pk=outgoing_pk).first() if outgoing_pk else None
+        if outgoing is None:
+            # Reserved copies can't be removed, so this shouldn't happen. Refusing
+            # rolls back the receipt and everything above.
+            raise TradeRefused("A traded card is missing from its collection. Nothing changed.")
+        # This trade no longer reserves the copy (it's completed); copies
+        # reserved by other active trades must stay.
+        others = reserved_copies(outgoing)
+        taken = CollectionEntry.objects.filter(pk=outgoing.pk, quantity__gte=1 + others).update(
+            quantity=models.F("quantity") - 1
+        )
+        if not taken:
+            raise TradeRefused("A traded card is no longer free to swap. Nothing changed.")
+
+    Listing.objects.filter(pk=trade.listing_id, status=Listing.IN_TRADE).update(
+        status=Listing.COMPLETED, closed_at=now
+    )
+    # Last-copy cleanup, on the quantities after both sides of the swap.
+    for outgoing_pk, *_ in sides:
+        entry = CollectionEntry.objects.filter(pk=outgoing_pk, quantity=0).first()
+        if entry is not None:
+            close_for_lost_entry(entry)
+            entry.delete()
+
+
+@transaction.atomic
+def undo_receipt(user, trade_pk):
+    """The participant takes back their own receipt confirmation.
+
+    A conditional update from accepted: once both receipts are confirmed the
+    trade is completed, so an undo can no longer apply. Raises
+    Trade.DoesNotExist when the user isn't a participant, and TradeRefused
+    when the trade is over or there is no receipt to undo. Returns the trade.
+    """
+    trade = participant_trades(user).get(pk=trade_pk)
+    _, received_field = Trade.SIDE_FIELDS[trade.side(user)]
+    changed = (
+        participant_trades(user)
+        .filter(pk=trade.pk, status=Trade.ACCEPTED, **{f"{received_field}__isnull": False})
+        .update(**{received_field: None})
+    )
+    trade.refresh_from_db()
+    if not changed:
+        if trade.status == Trade.COMPLETED:
+            raise TradeRefused(
+                "This trade is complete, so receipts can no longer be undone. Nothing changed."
+            )
+        raise _not_in_progress(trade) or TradeRefused(
+            "You haven't confirmed receipt, so there's nothing to undo. Nothing changed."
+        )
+    return trade
 
 
 def _after_change(offer, changed):

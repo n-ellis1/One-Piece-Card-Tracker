@@ -13,7 +13,8 @@
   - **Phase 8: complete** (2026-12-06). The user verified it in the browser in demo mode, after two rounds of changes they asked for. See [docs/verification/phase-08.md](../docs/verification/phase-08.md).
   - **Phase 9: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-09.md](../docs/verification/phase-09.md).
   - **Phase 10: complete** (2026-12-06). The user verified it in the browser in demo mode, after three changes they asked for. See [docs/verification/phase-10.md](../docs/verification/phase-10.md).
-  - **Next: Phase 11.**
+  - **Phase 11: complete** (2026-12-07). The user verified it in the browser in demo mode. See [docs/verification/phase-11.md](../docs/verification/phase-11.md).
+  - **Next: Phase 12.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -71,6 +72,7 @@ Durable decisions that apply across all phases:
   - `/listings/<pk>/offer/`, `/listings/offers/<pk>/withdraw/` and `/listings/offers/<pk>/decline/` (added in Phase 8, POST only)
   - `/listings/offers/<pk>/accept/` (added in Phase 9, POST only)
   - `/trades/<pk>/`, plus `/trades/<pk>/message/` and `/trades/<pk>/cancel/` (added in Phase 10, POST only)
+  - `/trades/<pk>/sent/` (added in Phase 11: GET shows the confirmation page, POST marks the card sent), `/trades/<pk>/received/` and `/trades/<pk>/received/undo/` (added in Phase 11, POST only)
   - Every state change is a POST with CSRF protection.
 - **Auth and authorization:**
   - Every page except sign-up and sign-in requires sign-in.
@@ -530,22 +532,36 @@ Either participant can cancel with a reason. Cancelling releases both reservatio
 
 Trade history keeps showing both cards and grades after their entries are gone.
 
+**Status: complete (2026-12-07), verified in demo mode.** Results are in [docs/verification/phase-11.md](../docs/verification/phase-11.md).
+
+- **Model** (migration `trading/0005_trade_steps`): `Trade` gains `owner_sent_at`, `maker_sent_at`, `owner_received_at`, `maker_received_at` and `completed_at`, plus `has_started` and `timeline()`.
+- **The "sent" confirmation is a server-side page** (user): GET `/trades/<pk>/sent/` warns that confirming permanently locks cancellation for both participants, and only its Confirm POSTs. There is no JavaScript.
+- **Undo my receipt** is a separate button (user). **The timeline** shows each step with its date or "Not yet". **A completed trade's thread is read-only** (user).
+- **Services in `trading/services.py`:** `mark_sent()`, `confirm_receipt()` and `undo_receipt()`, each a conditional update from accepted. `cancel_trade()`'s conditional update now also requires every step field to be empty.
+- **The swap runs inside `confirm_receipt()`'s transaction** (user): the final receipt, both collection changes, the last-copy cleanup, and the trade and listing completion commit together or not at all.
+  - A conditional update from accepted to completed makes it run exactly once.
+  - Both incoming copies are added before either outgoing copy is taken, and the cleanup uses the quantities after both sides (user). A same-printing, same-grade trade nets to zero and keeps its entries and their links.
+  - The outgoing decrement leaves copies reserved by other active trades in place.
+  - The trade's listing ends **Completed**, and its owner sees "Traded with … on …".
+- **Overlapping receipts:** the test passed on its first run under `IMMEDIATE` (3 of 3). Under a temporary `DEFERRED` settings file it failed 3 of 3 with `OperationalError('database is locked')`, so it does exercise the lock.
+
 ### Automated checks
 
-- [ ] Step order: receipt can't be confirmed before the other card is marked sent, a sent mark can't be undone, and a receipt can be undone only before both are confirmed.
-- [ ] Cancellation is refused once any card is marked sent or received.
-- [ ] The swap's counts are correct: one copy out and one in for each collector, the grade carries over, an existing entry's quantity rises or a new entry is created, and entries at 0 are deleted.
-- [ ] Retrying a completed swap changes nothing.
-- [ ] Listings and offers that depended on the last copy close with "card no longer available".
-- [ ] Trade, listing and offer pages still render the printing and grade after their entries are deleted.
-- [ ] **Overlapping final receipts:** both participants confirm receipt at once, on separate database connections. The swap runs exactly once, and each collection changes by exactly one copy each way.
+- [x] Step order: receipt can't be confirmed before the other card is marked sent, a sent mark can't be undone, and a receipt can be undone only before both are confirmed.
+- [x] Cancellation is refused once any card is marked sent or received.
+- [x] The swap's counts are correct: one copy out and one in for each collector, the grade carries over, an existing entry's quantity rises or a new entry is created, and entries at 0 are deleted.
+- [x] Retrying a completed swap changes nothing.
+- [x] Listings and offers that depended on the last copy close with "card no longer available".
+- [x] Trade, listing and offer pages still render the printing and grade after their entries are deleted.
+- [x] **Overlapping final receipts:** both participants confirm receipt at once, on separate database connections. The swap runs exactly once, and each collection changes by exactly one copy each way.
+- [x] **Added during the phase:** the final step rolls back as a whole when any part fails; a same-printing, same-grade swap keeps both entries and their links; a copy reserved in another active trade stays reserved; access (POST only, CSRF, sign-in); the timeline and button states.
 
 ### Browser verification
 
-- [ ] As A, mark the card sent and check the warning dialog. Check that Cancel is no longer available to either participant.
-- [ ] As B, check that receipt can't be confirmed until A's card is marked sent. Then confirm receipt, undo it, and confirm again.
-- [ ] Complete the trade from both sides. Check that both collections changed by one copy each way, the grade carried over, and the timeline shows every date.
-- [ ] Trade away a last copy. Check that the trade still shows both cards, and that other offers for that card show "card no longer available".
+- [x] As A, mark the card sent and check the warning dialog (a confirmation page). Check that Cancel is no longer available to either participant.
+- [x] As B, check that receipt can't be confirmed until A's card is marked sent. Then confirm receipt, undo it, and confirm again.
+- [x] Complete the trade from both sides. Check that both collections changed by one copy each way, the grade carried over, and the timeline shows every date. **Also checked (user request):** both collections stay unchanged after the first receipt and update exactly once after the second.
+- [x] Trade away a last copy. Check that the trade still shows both cards, and that other offers for that card show "card no longer available".
 
 ---
 

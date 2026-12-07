@@ -2,7 +2,7 @@
 
 A Django web app where each collector keeps a private collection of exact One Piece Card Game printings and can trade one copy for one copy with other collectors.
 
-**Status:** Phases 1 to 10 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
+**Status:** Phases 1 to 11 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
 
 Each card has a private detail page with its printing, grade, quantity and price estimate, showing the price's source and date. Graded copies show "No graded estimate available" and never borrow the Ungraded price. My Collection shows saved prices and works when a pricing provider is down.
 
@@ -19,9 +19,13 @@ My Collection is a grid of Wanted Posters, one per entry, each with its own worn
 
 **Trades:** each accepted offer has a private trade page at `/trades/<pk>/` that only its two collectors can open; anyone else gets a "not found" page. Both collectors find it under **Active trades** at the top of Listings ("Offer accepted · Trade in progress", with the card each gives and gets, the other collector's username and **Open trade**), and the owner also finds it from the listing. The page shows both cards and grades, a status stamp in words (In progress or Cancelled), and a private message thread: plain text only, up to 1,000 characters a message, never logged. Nothing updates on its own: **Refresh trade** reloads the page and shows when it was last updated.
 
-**Cancelling a trade:** either collector can cancel on their own, with a reason of up to 500 characters. Cancelling releases both reserved copies without swapping any cards, posts the reason in the thread, and makes the thread read-only. The listing reopens with no pending offers (offers declined when the trade was accepted stay declined), and its owner sees a note with a link to the cancelled trade; the reason stays on the trade page. A copy freed this way can be offered, and an offer that was blocked by the reservation can now be accepted. Cancelled trades stay readable under **Trade history**.
+**Cancelling a trade:** while neither card has been marked sent or received, either collector can cancel on their own, with a reason of up to 500 characters. Cancelling releases both reserved copies without swapping any cards, posts the reason in the thread, and makes the thread read-only. The listing reopens with no pending offers (offers declined when the trade was accepted stay declined), and its owner sees a note with a link to the cancelled trade; the reason stays on the trade page. A copy freed this way can be offered, and an offer that was blocked by the reservation can now be accepted. Cancelled trades stay readable under **Trade history**.
 
-Marking cards sent and received, and completing the swap, come in Phase 11.
+**Sent, received and the swap:** the trade page has a **Sent and received** timeline, each step with its date or "Not yet".
+- **Mark my card sent** opens a confirmation page warning that confirming permanently locks cancellation for both collectors. Only its Confirm button marks the card sent, and a sent mark can't be undone. From then on neither collector can cancel.
+- **Confirm receipt** appears once the other card is marked sent. **Undo my receipt** takes back a mistaken confirmation, until both collectors have confirmed.
+- **When the second receipt is confirmed,** the cards swap in one database transaction, exactly once, even on a retry or when both confirm at the same moment. Each collector loses one copy of the card they sent and gains one copy of the card they received, at its grade: an existing matching entry's quantity rises, or a new entry is created. An entry whose last copy was traded away is removed, and any other listing or pending offer that needed that copy closes as "card no longer available"; copies reserved in other active trades are kept. The trade's listing ends **Completed**, and its owner sees "Traded with <collector> on <date>" with a link to the trade.
+- A completed trade stays under **Trade history** with its cards, grades and dates, even after the entries are gone, and its thread is read-only.
 
 ## Setup
 
@@ -84,7 +88,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, instead of an in-memory one, so the tests of overlapping trade actions can open separate connections to the same database. Django creates and deletes it on each run, and it's git-ignored. The full suite takes a minute or two.
+Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, instead of an in-memory one, so the tests of overlapping trade actions (two acceptances competing for the last copy, and two final receipts at once) can open separate connections to the same database. Django creates and deletes it on each run, and it's git-ignored. The full suite takes a minute or two.
 
 ## Project documents
 
@@ -92,7 +96,7 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -107,7 +111,7 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 - Scanning covers English printings only. A non-English card is read, but its exact printing may not be in the catalog, and the app says so.
 - Live catalog images show a placeholder until image permissions are settled. Demo cards use self-made mock images.
 - In demo mode every price is demo data, so the real collection value always reads "No estimate available" and the labelled demo estimate shows instead. A real total needs live TCG API prices.
-- An accepted trade can't be completed yet: marking cards sent and received, and the swap, arrive in Phase 11. Until then an accepted trade ends only by cancellation, which either collector can do at any time; Phase 11 locks it once a card is marked sent.
+- Lost shipments and disputes after a card is marked sent are out of scope. Once a card is marked sent the trade can't be cancelled, so a trade where the other collector never sends their card or never confirms receipt stays in progress, and both reserved copies stay reserved. The app has no way to resolve it.
 - The trade page doesn't update on its own and has no unread badges. Use **Refresh trade** to see new messages and status changes.
 - A pending offer doesn't reserve its copy, so the same copy can be offered on several listings at once. If it's the only free copy, only the first of those offers to be accepted gets it; the others stay pending with a reservation note.
 - Signed-in collectors only: visitors who aren't signed in can't browse listings.

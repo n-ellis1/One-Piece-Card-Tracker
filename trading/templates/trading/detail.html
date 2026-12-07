@@ -39,6 +39,8 @@
         </div>
       </div>
     </section>
+  {% elif is_owner and completed_trade %}
+    <p class="notice" id="completed-trade-note">Traded with {{ completed_trade.maker.username }} on {{ completed_trade.completed_at|date:"Y-m-d" }}, for {{ completed_trade.maker_variant.name }} ({{ completed_trade.maker_grade_label }}). <a href="{% url 'trades:detail' completed_trade.pk %}">View the completed trade</a>.</p>
   {% elif is_owner %}
     {% if cancelled_trade and listing.status == "open" %}
       {# Owner only. The reason stays on the trade page, for the two participants. #}

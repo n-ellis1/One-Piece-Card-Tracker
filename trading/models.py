@@ -253,6 +253,22 @@ class Trade(models.Model):
     )
     cancel_reason = models.TextField(blank=True, default="")
     cancelled_at = models.DateTimeField(null=True, blank=True)
+    # The steps after acceptance. "owner_sent_at" is when the listing owner
+    # marked their card sent; "owner_received_at" is when the listing owner
+    # confirmed receiving the maker's card, and the same for the maker. A sent
+    # mark is permanent; a receipt can be undone until both are confirmed,
+    # which completes the trade (completed_at) and swaps the cards.
+    owner_sent_at = models.DateTimeField(null=True, blank=True)
+    maker_sent_at = models.DateTimeField(null=True, blank=True)
+    owner_received_at = models.DateTimeField(null=True, blank=True)
+    maker_received_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    # The fields above, per side: (sent, received).
+    SIDE_FIELDS = {
+        "owner": ("owner_sent_at", "owner_received_at"),
+        "maker": ("maker_sent_at", "maker_received_at"),
+    }
 
     class Meta:
         ordering = ["-accepted_at", "-pk"]
@@ -304,6 +320,38 @@ class Trade(models.Model):
 
     def other_participant(self, user):
         return self.maker if user.pk == self.owner_id else self.owner
+
+    def side(self, user):
+        """Which side of the trade the participant is on: "owner" or "maker"."""
+        return "owner" if user.pk == self.owner_id else "maker"
+
+    @staticmethod
+    def other_side(side):
+        return "maker" if side == "owner" else "owner"
+
+    @property
+    def has_started(self):
+        """Whether any card has been marked sent or received. Cancelling is locked then."""
+        return any(
+            getattr(self, field) is not None
+            for fields in self.SIDE_FIELDS.values()
+            for field in fields
+        )
+
+    def timeline(self):
+        """The steps in order, as (description, date or None), for Trade Detail."""
+        owner, maker = self.owner.username, self.maker.username
+        owner_card, maker_card = self.owner_variant.name, self.maker_variant.name
+        steps = [
+            ("Accepted", self.accepted_at),
+            (f"{owner} marked {owner_card} sent", self.owner_sent_at),
+            (f"{maker} marked {maker_card} sent", self.maker_sent_at),
+            (f"{owner} confirmed receiving {maker_card}", self.owner_received_at),
+            (f"{maker} confirmed receiving {owner_card}", self.maker_received_at),
+        ]
+        if self.status != self.CANCELLED:
+            steps.append(("Completed: cards swapped", self.completed_at))
+        return steps
 
 
 class TradeMessage(models.Model):

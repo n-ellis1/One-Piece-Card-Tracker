@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}Mark your card sent · One Piece Card Tracker{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'trades:detail' trade.pk %}">Back to the trade</a></p>
+  <h1>Mark your card sent?</h1>
+  <section class="paper-panel confirm-sent" aria-labelledby="sent-warning-heading">
+    <h2 id="sent-warning-heading">This can't be undone</h2>
+    <p>You're about to mark <strong>{{ steps.my_card.name }}</strong> as sent or handed over to {{ other.username }}.</p>
+    <p class="notice" id="sent-warning"><strong>Warning:</strong> confirming permanently locks cancellation for both of you. After this, neither you nor {{ other.username }} can cancel the trade, and your sent mark can't be taken back.</p>
+    <p>Only confirm once the card is in the post or in {{ other.username }}'s hands.</p>
+    <form method="post" action="{% url 'trades:sent' trade.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn">Confirm: my card is sent</button>
+      <a class="btn btn-secondary" href="{% url 'trades:detail' trade.pk %}">Back, change nothing</a>
+    </form>
+  </section>
+{% endblock %}

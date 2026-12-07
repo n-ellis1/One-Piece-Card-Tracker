@@ -236,6 +236,12 @@ def detail(request, pk):
             .order_by("-cancelled_at", "-pk")
             .first()
         )
+        # The trade that completed this listing, if any.
+        context["completed_trade"] = (
+            listing.trades.filter(status=Trade.COMPLETED)
+            .select_related("maker", "maker_variant")
+            .first()
+        )
     else:
         # Only the signed-in collector's own offers on this listing, newest first.
         latest = (
