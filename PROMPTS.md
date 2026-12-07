@@ -28,6 +28,413 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-07 — /implement Phase 12: demo data command, README and the full-app check
+
+### Transcript
+
+- **User messages:** copied word for word. Messages 2 and 3 were pasted in. The others appear as typed.
+- **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "That failure is an error (`DoesNotExist`), not a failed assertion…" and "Now the README.").
+- **Left out:** tool calls, raw tool output, the `/implement` and `/tdd` skill text Claude read, and the report of the background page reader that re-read TCG API's terms pages. The session started after `/clear`.
+- **Not included:** Claude's report after the Phase 12 commit and push, and the live catalog and pricing check the user asked for in message 8, which comes after this entry is written. Both are in the conversation.
+- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. No live TCG API or Grok call was made before this entry. The demo password `demo-collector-pass` is published on purpose and protects demo data only. Tests use the test password `x` and made-up passwords only.
+
+**1. User:**
+
+> /implement @prd/one-piece-card-tracker.md @plans/one-piece-card-tracker.md implement phase 12
+>
+> Read HANDOFF.md and start Phase 12 only. Bring me the open decisions about the demo data command before writing code. Follow the plan for demo setup and final verification, including the full workflow from listing a card through completing a trade. Run all five checks, give me the browser walkthrough, and wait for my approval before marking the project complete, committing, or pushing.
+
+**Claude:**
+
+I've read HANDOFF.md, the PRD, the plan, the README and the demo catalog. I haven't written any code yet. Here are the decisions the demo data command needs, each with my recommendation. Approve them all or change any by number.
+
+**Demo catalog available** (fictional, 6 printings): Captain Redbeard ($1.25), Captain Redbeard (Parallel) ($18.40), Navigator Mira (no price), Swordsman Kaito ($0.35), Swordsman Kaito (Reprint) ($0.20) and Shipwright Bram (no price).
+
+### Decisions for the command
+
+1. **Name:** `uv run python manage.py seed_demo`, kept in `trading/management/commands/` because it uses all three apps.
+2. **Logins:** `demo_ana` and `demo_ben`, both with the password `demo-collector-pass`. These are for demo use only and will be listed in the README.
+3. **What a rerun does:** I recommend a **reset**. Each run deletes everything the two demo users own (entries, listings, offers, trades and their messages), resets their passwords, and rebuilds the same starting state. Two reasons:
+   - "Fill in what's missing" stops being clear once you've completed the demo trade. Is the accepted trade then missing?
+   - A reset gives you a clean walkthrough every time.
+   - **Tradeoff:** if your own signed-up account traded with a demo user, that trade's history is deleted too. Your own collection entries are never touched.
+4. **Safety guard:** the command refuses to run when `DJANGO_DEBUG` is off, so accounts with published passwords can't be created on a production setup.
+5. **How it builds the data:** through the app's own services (`add_confirmed_copy`, `create_listing`, `make_offer`, `accept_offer`), not raw inserts. That way the demo data passes the same free-copy and status rules as real use, and demo prices are saved and labelled the normal way.
+6. **Collections:**
+   - **demo_ana:** Captain Redbeard Ungraded ×2, Captain Redbeard PSA 10 ×1, Navigator Mira ×1 (unpriced) and Swordsman Kaito ×3.
+   - **demo_ben:** Captain Redbeard (Parallel) ×1, Swordsman Kaito (Reprint) ×2 and Shipwright Bram ×1.
+   - Between them, this covers priced and unpriced cards, a graded entry (which shows "No graded estimate available"), a reprint, and a demo total.
+7. **The accepted trade uses the regular and parallel pair** (yes, I recommend it). Ana lists Captain Redbeard Ungraded, Ben offers his Parallel, and Ana accepts. Neither card is marked sent, and the thread has no messages.
+   - Ana's entry has 2 copies, so its poster shows **1 reserved, 1 available**.
+   - Ben's only copy is reserved.
+8. **The open listing:** Ben's Swordsman Kaito (Reprint), with **no pending offers**. You then do the full workflow yourself: Ana offers on it, Ben accepts, both of you mark sent and confirm receipt, and the swap runs.
+9. **Django admin:** leave `Trade` and `TradeMessage` out, as they are now. Adding them is new scope in the final phase, and leaving out `TradeMessage` keeps messages private. The README's stuck-trade limitation stays as written.
+   - **Alternative:** a read-only `Trade` admin (statuses and dates, no messages).
+10. **Third collector:** none. Story 90 says two. For the "another user" access check, you sign up a fresh account in the browser.
+
+### Final-review items (these don't block the command)
+
+- **Live image permissions (open decision 2):** keep placeholders, and record that in the PRD, the plan and the README's known limitations.
+- **Provider retention (open decision 3):** the README already says the live Grok and TCG API clients are unverified. I'd add one line saying the TCG API Free plan requires non-commercial use, and that provider-sourced card details may have to be deleted within 30 days of cancelling.
+
+### How I'll work
+
+- **TDD for the command,** pausing at each failing test for your review. Planned tests:
+  - running it twice gives no duplicates and no errors;
+  - it creates the expected users, entries, the open listing, and the accepted trade with nothing sent;
+  - it refuses to run with DEBUG off.
+- **Then:** the README, the PRD and plan updates, `docs/verification/phase-12.md`, all five checks, and the browser walkthrough (full trade lifecycle, validation and access rules). I'll stop there for your approval before marking anything complete, committing or pushing.
+- **PROMPTS.md:** it still has the uncommitted Phase 11 addendum from last session. It'll go into the Phase 12 commit along with the new entry.
+
+Which of these do you want to change?
+
+**2. User** (pasted):
+
+> I approve decisions 1–2 and 5–10. For 3–4, keep the DEBUG guard and require demo mode. Let seed_demo create the starting state on the first run. On a normal rerun, report that demo data already exists and leave it alone. Use seed_demo --reset to rebuild the walkthrough.
+>
+> Only reset accounts the command can verify it created. If either username already belongs to an unrelated account, or a demo account has trading activity with a non-demo user, stop before making changes. Make the seed and reset transactional.
+>
+> For TDD, cover the expected starting state, a normal rerun that preserves progress, an explicit reset that restores the starting state, and the refusal cases. Pause at each failing test as usual.
+>
+> Keep the live image placeholders. Only put the non-commercial and 30-day retention wording in the README if you can point to current provider terms that support it. Once the five checks pass, give me the browser walkthrough and wait for my approval before marking Phase 12 complete, committing, or pushing.
+
+**Claude:**
+
+Both decision rounds are recorded. Before any code, the `/tdd` step needs your approval of which behaviours get TDD cycles.
+
+**Provider terms (checked today):** the current TCG API pages back up both lines you wanted in the README, so I can cite them:
+- **Licensing page (updated 2026-12-02):** after cancelling, "Stop serving provider-sourced records to your users, and delete cached raw records (prices, history, catalog rows sourced from us) within 30 days." It also says "we do not and cannot grant you rights to the artwork itself."
+- **Pricing page:** the Free plan is "Non-commercial use only".
+- **Terms §2 (updated 2026-11-10):** "You must be at least 18 years old…"
+
+### Two design choices the tests depend on
+
+- **How the command knows it created an account:** a small `DemoAccount` model in `accounts`, holding a one-to-one link to the user (new migration `accounts/0001`). The command creates it in the same transaction as the user. A user without one is "unrelated", so `--reset` never touches them. Nothing else in the app reads this model.
+- **What counts as "demo mode":** `DEBUG` on **and** all three of `CATALOG_PROVIDER`, `VISION_PROVIDER` and `PRICING_PROVIDER` set to `demo`. Anything else stops the command with a message before it changes anything.
+
+### TDD behaviours
+
+You listed four areas, which is one more than the skill's limit of three. Since you asked for all four, I'll follow your instruction:
+
+1. **The first run creates the expected starting state.** This is the core of story 90:
+   - two marked demo users who can sign in;
+   - the agreed entries and quantities;
+   - Ben's open Swordsman Kaito (Reprint) listing with no offers;
+   - an accepted Redbeard/Parallel trade with no sent or received marks, and Ana's Redbeard entry at 1 free of 2.
+2. **A normal rerun keeps progress.** I'll move the demo trade forward (mark a card sent, post a message), run `seed_demo` again, and check that it reports the demo data already exists and that nothing changed. This is the main protection for a grader partway through the walkthrough.
+3. **`--reset` restores the starting state.** After the demo users complete the trade and change their collections, `--reset` rebuilds exactly the state from behaviour 1, with no duplicates and the passwords back to the published one. This tests the delete-and-rebuild path end to end.
+4. **Refusals stop before any change.** This is one test with a subtest per case, each expecting a `CommandError` and an unchanged database:
+   - DEBUG is off;
+   - a provider isn't set to demo;
+   - one of the two usernames belongs to an unmarked account;
+   - `--reset` when a demo user has an offer, listing or trade involving a non-demo user.
+
+**Scaffolding first:** an empty `seed_demo` command and the `DemoAccount` model. That way each red test fails on an assertion, not on "unknown command".
+
+Do you approve these four behaviours and the two design choices?
+
+**3. User** (pasted):
+
+> I approve the DemoAccount marker and the requirement for DEBUG plus all three providers set to demo. Let’s group the coverage into three TDD cycles:
+> 1. The first run creates the expected starting state, and a normal rerun preserves trade progress and messages.
+> 2. An explicit --reset restores the starting state and demo passwords without duplicates.
+> 3. The command refuses before making any changes when DEBUG is off, a provider is outside demo mode, a username belongs to an unmarked account, or a reset would delete records involving a non-demo user.
+> Check for those account and activity conflicts before deleting anything or resetting passwords. Cite the provider pages directly in the docs and keep the live image placeholders. Go ahead with the scaffolding and pause at the first expected failing test.
+
+**Claude:**
+
+The first test is RED and waiting for your review. I haven't written any of the command's logic yet.
+
+**Scaffolding added:**
+- `accounts.DemoAccount`: a one-to-one link to the user plus `created_at`, with migration `accounts/0001_demo_account.py`.
+- An empty `seed_demo` command with a `--reset` flag, in `trading/management/commands/seed_demo.py`.
+
+**The test:** `trading/test_seed_demo.py`, `SeedDemoStartingStateTests.test_first_run_creates_starting_state_and_a_rerun_keeps_progress`.
+
+**Setup:** the test runner always turns `DEBUG` off, so the shared base class `SeedDemoTestCase` turns it back on and sets all three providers to `demo`. A `demo_snapshot()` helper records the demo users' data without pks or timestamps. Cycle 2 will reuse it.
+
+**What it checks after the first run:**
+- **Accounts:** `demo_ana` and `demo_ben` both exist, both carry a `DemoAccount` marker, and both sign in with `demo-collector-pass`.
+- **Collections:** exact entries and quantities, all demo printings.
+  - **Ana:** Redbeard Ungraded ×2, Redbeard PSA 10 ×1, Navigator Mira ×1, Swordsman Kaito ×3.
+  - **Ben:** Redbeard (Parallel) ×1, Kaito (Reprint) ×2, Shipwright Bram ×1.
+- **The open listing:** exactly one, Ben's Kaito (Reprint), with no offers.
+- **The accepted trade:** exactly one, separate from that listing.
+  - Ana gives Ungraded Redbeard and Ben gives the Parallel.
+  - The status is accepted, nothing is marked sent or received, and the thread is empty.
+  - The trade's listing is In trade.
+  - Ana's entry has 1 free copy of 2, and Ben's has 0.
+
+**Then a rerun:** Ana marks her card sent and Ben posts a message, and the command runs again. The output must contain "Demo data already exists" and mention `--reset`. The snapshot must be unchanged, including the sent mark and the one message.
+
+**Why it fails:** `AssertionError: demo_ana was not created`, because the command does nothing yet. On the first run it failed with `DoesNotExist` instead, so I changed one lookup to `.filter().first()` plus `assertIsNotNone` so it fails on an assertion. That was a mechanical fix and doesn't change what the test checks.
+
+**What passing proves:** the first run builds the agreed starting state through the app's own services, with the right free-copy and reservation results, and a normal rerun leaves trade progress and messages alone.
+
+Should I write the code to make this pass, or do you want to change the test first?
+
+**4. User:**
+
+> Go ahead with the first-run and normal-rerun fix. Create both demo accounts, their markers, and the starting data in one transaction using the existing app services. On a normal rerun, preserve the sent mark, the message, and any password the user has changed.
+>
+> Once the test passes, run the suite and stop at the --reset test’s expected failure before implementing deletion or rebuilding.
+
+**Claude:**
+
+Cycle 1 is GREEN, and the `--reset` test is RED and waiting for your review. I haven't written any deletion or rebuild code.
+
+### Cycle 1: done
+
+- **The code:** `seed_demo` builds everything inside one `transaction.atomic()`. It does this through the app's own services:
+  - it creates each demo user with `create_user` and their `DemoAccount` marker;
+  - it adds every copy through `add_confirmed_copy`, so demo prices are saved and labelled the normal way;
+  - it creates the trade with `create_listing`, `make_offer` and `accept_offer`, then creates Ben's open listing with `create_listing`.
+- **On a rerun:** if either demo username already has a marker, the command writes "Demo data already exists, so nothing was changed. Run `manage.py seed_demo --reset` to rebuild the starting state." and makes no writes. Sent marks, messages and passwords are kept.
+- **One addition to the test, at your request:** before the rerun, Ben changes his password, and after it the test checks that his new password still works.
+- **Does it implement the behaviour or only satisfy the test?** It implements it: the data comes from the real services, not hard-coded rows.
+  - **Not yet built:** the guards (DEBUG, demo mode and unmarked usernames), which belong to cycle 3. Until then the command has none.
+  - **Rerun check:** it looks for a marker on either demo username, so a half-present demo pair also counts as "already exists".
+- **Full suite:** 213 tests, all passing.
+
+### Cycle 2: the RED test
+
+`SeedDemoResetTests.test_reset_restores_the_starting_state_and_passwords_without_duplicates`
+
+1. **Before seeding:** a non-demo collector, `nami`, owns 4 copies of a demo printing and has no demo trading activity.
+2. **Seed:** the test records the starting snapshot and the counts of `CardVariant` and `PriceEstimate`.
+3. **Change everything:**
+   - the demo trade runs to completion (both sent, a message, both receipts, the swap);
+   - Ana makes an offer on Ben's open listing and removes her Navigator Mira;
+   - both demo users change their passwords.
+4. **Run `seed_demo --reset`.** It must:
+   - write "Reset the demo data…";
+   - leave the snapshot exactly equal to the starting one (users, markers, entries, listings, offers, the trade with nothing sent, and messages);
+   - leave exactly one account per demo username, with the published password working again;
+   - leave exactly 2 markers and add no `CardVariant` or `PriceEstimate` rows;
+   - leave `nami`'s entry untouched at 4 copies.
+
+**Why it fails:** `AssertionError: 'Reset the demo data' not found in 'Demo data already exists, so nothing was changed…'`. The command doesn't handle `--reset` yet, so it takes the normal-rerun path.
+
+**What passing proves:** a reset brings the demo pair back to the exact walkthrough start after a full trade and other changes. It restores the published passwords, duplicates nothing (users, markers, shared demo printings and their prices), and leaves a non-demo collector's data alone.
+
+**A note on the shared printing:** `nami`'s copy uses the same demo printing as the seed's Captain Redbeard. A reset therefore must not delete shared `CardVariant` rows, and the count check covers that.
+
+Should I implement the reset, or do you want to change the test first?
+
+**5. User:**
+
+> Go ahead with the reset test and fix as written. Keep the demo user accounts and their markers, and reset their passwords only on an explicit --reset. Keep deletion and rebuilding in one transaction so a failure leaves the previous demo state intact. Preserve shared CardVariant and PriceEstimate rows and Nami’s collection.
+>
+> Once the reset test passes, run the suite and pause at Cycle 3’s expected failing refusal tests. Wait until those guards are in place before trying --reset against the local app database.
+
+**Claude:**
+
+Cycle 2 is GREEN, and Cycle 3's refusal test is RED and waiting for your review. I haven't added any guards, and I haven't run `--reset` against your local database.
+
+### Cycle 2: done
+
+- **The code:** `--reset` keeps both accounts and their `DemoAccount` markers. Inside one `transaction.atomic()` it does three things:
+  1. **`clear()`** deletes the demo users' trades (their messages go with them), the offers they made or received, their listings and their collection entries. Trades go first because they protect their offer and listing.
+  2. It restores the published password on each marked account, and only on `--reset`.
+  3. **`build()`** rebuilds the starting state through the same services as the first run. It recreates a missing demo account if one was deleted.
+- **Left alone:** shared `CardVariant` and `PriceEstimate` rows, and Nami's collection.
+- **On a failure:** clearing and rebuilding share one transaction, so the previous demo state stays as it was.
+- **Does it implement the behaviour?** Yes. One gap: no test yet forces a failure halfway through a reset to show the rollback. See the question at the end.
+- **Full suite:** 214 tests, all passing.
+
+### Cycle 3: the RED test
+
+`SeedDemoRefusalTests.test_refuses_before_any_change` has 13 subtests. Each one must be refused with a `CommandError` naming the reason, and must leave everything unchanged: users and their password hashes, every collection entry, listings, offers, trades, messages, printings and price estimates.
+
+| Subtests | Case | Message must mention |
+|---|---|---|
+| 2 (first run, `--reset`) | `DEBUG` off | `DEBUG` |
+| 6 (3 providers × 2) | `CATALOG_PROVIDER=tcgapi`, `VISION_PROVIDER=grok`, `PRICING_PROVIDER=tcgapi` | the setting's name |
+| 2 (first run, `--reset`) | an unmarked account already named `demo_ben` | `demo_ben` |
+| 3 (`--reset` after seeding) | Nami made and withdrew an offer on Ben's listing; Ana offered on Nami's listing; Nami accepted Ben's offer (a trade) | `non-demo` |
+
+In the three `--reset` cases, the demo users have changed their passwords first. The test also checks that those passwords still work after the refusal, which shows the conflict check runs before any password is reset.
+
+**Why it fails:** every subtest fails on an assertion.
+- **12 subtests:** "Not refused: the command ran."
+- **The 2 unmarked-username subtests:** "Not refused with a CommandError: IntegrityError('UNIQUE constraint failed: auth_user.username')". Today the command tries to create a second `demo_ben` and crashes instead of refusing cleanly.
+
+**Mechanical fixes to the test before this run:**
+- each subtest now runs inside a rolled-back transaction, so they don't affect each other;
+- any exception other than `CommandError` now counts as a failed assertion;
+- Nami's card uses the seeded Shipwright Bram printing instead of creating a duplicate printing.
+
+**What passing proves:** the command never runs outside debug and full demo mode, never touches an account it didn't create, and never deletes history shared with a real collector. Each of these is caught before any delete or password change.
+
+**Question:** after Cycle 3, I'd like to add one ordinary test (not TDD) for your "a failure leaves the previous demo state intact" rule. It would make `accept_offer` fail partway through a `--reset` and check that the snapshot and passwords are unchanged. Do you want that?
+
+Should I write the guards, or do you want to change the test first?
+
+**6. User:**
+
+> Go ahead with the guards. Check DEBUG and all three provider settings before any writes. Inside the reset transaction, verify account ownership and check for trading history involving non-demo users before deleting anything or resetting passwords. Include past activity such as withdrawn offers.
+>
+> Once Cycle 3 is green, add the rollback test. Force accept_offer to fail during the rebuild, after the old demo data has been cleared and the passwords reset. Verify that the original records and password hashes are restored. Confirm the subtest count for the verification notes, then run the full suite. Continue to use the test database for reset testing.
+
+**Claude:**
+
+The `seed_demo` command is built and all five checks pass, with 216 tests. I haven't run it against your local database yet; the reset testing so far used only the test database, as you asked.
+
+**Cycle 3 (the guards) passes:**
+- **Settings, before the database is touched:** the command refuses unless `DEBUG` is on and `CATALOG_PROVIDER`, `VISION_PROVIDER` and `PRICING_PROVIDER` are all `demo`. The message names the setting that's wrong.
+- **Inside the same transaction as the writes, before anything is deleted or any password reset:**
+  - **Account ownership:** if `demo_ana` or `demo_ben` belongs to an account without a `DemoAccount` marker, it refuses, on a first run or a reset.
+  - **Shared history (on `--reset`):** if there is any offer between a demo collector and a non-demo one, in either direction and with any status (withdrawn and declined included), or any trade between them, it refuses.
+- **What the refusal test covers:** the conflict subtests change the demo passwords first and check they still work afterwards, so the conflict checks are shown to run before any password is reset.
+
+**The rollback test** (`SeedDemoRollbackTests.test_a_failed_reset_restores_the_previous_demo_state`):
+1. Ana marks her card sent, Ben posts a message, and both change their passwords.
+2. `--reset` runs with `accept_offer` forced to fail partway through the rebuild. At that point the test confirms the old trade was already deleted and both passwords were already reset.
+3. After the error, every record is back: users and password hashes, entries, listings, offers, the trade with Ana's sent mark, and the message. Both changed passwords work again.
+
+It passed on its first run because the transaction was already there. To show it really depends on that transaction, I swapped the command's `transaction.atomic()` for a no-op for one run. The test then failed: the cleared demo data stayed cleared. I restored the command from its backup afterwards.
+
+**Counts for the verification notes:**
+
+| Item | Count |
+|---|---|
+| Tests in `trading/test_seed_demo.py` | 4: starting state and normal rerun, reset, refusals, rollback |
+| Subtests in the refusal test | **13**: 2 with DEBUG off, 6 with a provider not set to demo (3 settings × first run and `--reset`), 2 with an unmarked `demo_ben`, and 3 with shared history (a withdrawn offer by Nami on a demo listing, Ana's offer on Nami's listing, and a trade with Nami) |
+| Full suite | 216 tests, all passing (212 before Phase 12 plus 4) |
+
+All five checks pass: `check`, `makemigrations --check`, the tests, `ruff check` and `ruff format --check`. Two small fixes along the way: `ruff check` flagged a loop variable named `l`, now `listing`, and I removed a `noqa` comment for a rule the project doesn't enable.
+
+**New files:**
+- `accounts/models.py` with the `DemoAccount` model, and its migration `accounts/migrations/0001_demo_account.py`
+- `trading/management/commands/seed_demo.py`
+- `trading/test_seed_demo.py`
+
+**Still to do, in order:**
+1. Run `migrate`, then `seed_demo`, then a rerun against your local `db.sqlite3`. A `--reset` there would follow only if you want one.
+2. The README: setup, `seed_demo` and `--reset`, the demo logins, and known limitations citing the TCG API licensing, pricing and terms pages. Live images stay as placeholders.
+3. Update the PRD and plan, and write `docs/verification/phase-12.md`.
+4. Rerun the five checks, then give you the browser walkthrough.
+
+Should I go ahead with step 1 on your local database?
+
+**7. User:**
+
+> Go ahead with migrate, seed_demo, and a normal rerun against my local database. Keep the reset checks in the test database. If the command reports a settings or username conflict, stop and tell me what it found.
+>
+> Confirm the expected demo accounts, active trade, and open listing are there, and that the rerun preserves the state. Then finish the docs, rerun all five checks, and give me the browser walkthrough. Wait for my approval before marking Phase 12 complete, committing, or pushing.
+
+**Claude:**
+
+Phase 12 is built and all five checks pass (216 tests). I haven't marked it complete, committed or pushed; that waits for your browser review.
+
+**Local database:** `migrate` applied `accounts.0001_demo_account`. `seed_demo` reported no settings or username conflict and created everything:
+
+| Item | What's there |
+|---|---|
+| Demo accounts | `demo_ana` and `demo_ben`, both marked |
+| Ana's collection | Captain Redbeard Ungraded ×2 (1 free), PSA 10 ×1, Navigator Mira ×1, Swordsman Kaito ×3 |
+| Ben's collection | Captain Redbeard (Parallel) ×1 (0 free), Swordsman Kaito (Reprint) ×2, Shipwright Bram ×1 |
+| Open listing | listing 13, Ben's Swordsman Kaito (Reprint), no offers |
+| Accepted trade | trade 4, Ana's Redbeard for Ben's Parallel, nothing sent, no messages. Its listing 12 is In trade. |
+
+The rerun said "Demo data already exists, so nothing was changed…", and the state read afterwards was identical. `--reset` was tested only in the test database.
+
+**Docs:**
+- **README:**
+  - demo data and accounts, `--reset`, and the refusals;
+  - a note that a third account offering on a demo listing will block `--reset`;
+  - scope changes, and the PRD's out-of-scope list;
+  - known limitations, with the current TCG API terms quoted from the [pricing](https://tcgapi.dev/pricing/), [licensing](https://tcgapi.dev/legal/licensing/) (updated 2026-12-02) and [terms](https://tcgapi.dev/legal/terms/) (updated 2026-11-10) pages: non-commercial use only, deletion within 30 days of cancelling, no rights to the artwork, and the age limit of 18;
+  - placeholders for live images.
+- **PRD:** a demo data command section, open decision 2 settled as placeholders, decision 3 updated with the cited terms, and a change-log entry with the reasons.
+- **Plan:** Phase 12's notes and automated checks are ticked. It's marked "built, waiting for the user's final browser review".
+- **`docs/verification/phase-12.md`:** your decisions, the TDD table, the 13 refusal subtests, the rollback test and its proof, the local run, and the checks. The browser section is marked pending.
+
+## Browser walkthrough
+
+Run `uv run python manage.py runserver` and open http://127.0.0.1:8000/. Use a private window for each collector, because messages carry over between users in one browser.
+
+**1. Anonymous access.** While signed out, open `/collection/`, `/collection/16/`, `/listings/`, `/listings/13/` and `/trades/4/`. Each should send you to sign-in.
+
+**2. Ana's collection.** Sign in as `demo_ana` / `demo-collector-pass`.
+- My Collection shows 4 posters:
+  - Redbeard Ungraded shows 1 reserved, 1 available;
+  - Redbeard PSA 10 shows "No graded estimate available";
+  - Navigator Mira shows "No price estimate available".
+- The real value line reads "No estimate available", with the labelled demo estimate beside it.
+- Try a sort and a search.
+
+**3. The seeded trade (cancellation path).**
+1. As Ana, open **Listings**. Under **Active trades**, the Redbeard ↔ Parallel trade is listed. Open it.
+2. Post a message. As Ben, open the trade, use **Refresh trade**, check that you see Ana's message, and reply.
+3. As Ana, try **Cancel** with a blank reason. It should be refused.
+4. Cancel with a reason. Check four things:
+   - the reason appears in the thread, and the thread is read-only;
+   - both Redbeard posters show all copies available;
+   - Ana's Redbeard listing has reopened with no pending offers;
+   - the trade is under **Trade history**.
+
+**4. The full workflow, from listing a card to completing a trade.**
+1. As Ana, list **Navigator Mira** (your only copy) with **List for trade**. Try to list it again and check that it's refused or linked to the existing listing.
+2. As Ben, in **Browse other collectors' listings**, search "Mira". Check that only the card, its grade and `demo_ana` show.
+3. As Ben, offer **Shipwright Bram**. Try a second offer on the same listing and check that it's blocked.
+4. As Ana, **Accept** Ben's offer. The listing shows In trade, and Mira's poster shows 1 reserved. Try to remove Mira and check that it's refused.
+5. As Ben, open the trade. **Confirm receipt** shouldn't appear yet. Click **Mark my card sent**, read the warning page, and confirm. Check that Cancel is gone for both of you.
+6. As Ana, mark your card sent, then **Confirm receipt**, **Undo my receipt**, and **Confirm receipt** again. Both collections should still be unchanged.
+7. As Ben, **Confirm receipt**. Then check:
+   - Ana: Mira is gone, Bram ×1 is added;
+   - Ben: Bram is gone, Mira ×1 is added;
+   - the timeline shows every date, and the trade is under Trade history with both cards;
+   - Ana's listing shows Completed and "Traded with demo_ben…".
+
+**5. The seeded open listing (decline path).** As Ana, offer one Swordsman Kaito on Ben's Kaito (Reprint) listing. As Ben, decline it. As Ana, check for "demo_ben declined your offer of …".
+
+**6. Another collector.** Sign up a new account.
+- Try the username `demo_ana`, and mismatched passwords. Both should be refused.
+- Then sign up properly. My Collection is empty.
+- Open `/collection/16/`, `/trades/4/` and `/listings/12/`. Each should be "not found".
+- `/listings/` shows other collectors' open listings only.
+- Don't make offers with this account, or a later `seed_demo --reset` will refuse.
+
+**7. Add and validation.** As Ana:
+- **Manual search:** search `OP99-001`. Both printings appear. Select one, then **Cancel**, and check that nothing changed. Then add one as Ungraded and check that the quantity rose.
+- **Scan:** scan the regular OP99-001 sample. Then upload a file that isn't an image, and check the error.
+- **Remove:** try to remove more copies than you own, and check that it's refused.
+
+**8. Terminal (optional).** Run `uv run python manage.py seed_demo` while the walkthrough is in progress. It should report "already exists" and leave your progress alone. Run `--reset` on your database only if you choose to.
+
+Once you confirm the walkthrough passes, I'll:
+- record your results in the verification notes;
+- mark Phase 12 and the project complete in the plan, README and HANDOFF;
+- add the PROMPTS.md entry;
+- commit and push, after your go-ahead.
+
+REFLECTION.md stays yours to write.
+
+**8. User:**
+
+> The Phase 12 browser walkthrough passed. Finish the verification notes, rerun the five checks, and commit and push Phase 12. Then, as a separate check, configure my local .env for live catalog and pricing and restart the app. Check whether the TCG API key is present without printing it. If it’s missing, tell me which variable to fill in. Walk me through adding one real card by manual search and checking the exact printing, price if available, and absence of demo banners. Keep the artwork placeholder for this check.
+
+### Summary
+
+- **Outcome:** Phase 12 is complete, and with it all 12 planned phases.
+  - **`seed_demo`** creates `demo_ana` and `demo_ben` (password `demo-collector-pass`), their sample collections from the fictional demo catalog, Ben's open Swordsman Kaito (Reprint) listing, and an accepted trade of Ana's Captain Redbeard for Ben's Captain Redbeard (Parallel) with nothing sent. It builds everything through the app's services in one transaction.
+  - **Reruns:** a normal rerun changes nothing. `--reset` clears the demo collectors' data, restores their password and rebuilds the starting state in one transaction.
+  - **Safety:** a new `accounts.DemoAccount` marker means the command only ever changes accounts it created. It refuses, before any change, outside `DEBUG` and demo mode, on an unmarked demo username, or when a reset would delete history shared with a non-demo collector.
+  - **Docs:** the README has the demo data, logins, scope changes and known limitations, citing TCG API's current pricing, licensing and terms pages. The PRD and plan record the decisions. Live images stay as placeholders.
+  - **Checks:** 216 tests (up from 212), with 13 refusal subtests. The user verified the full walkthrough in the browser, from listing a card through completing a trade, plus cancellation, validation and access rules.
+- **Deviations:**
+  - The user changed recommendations 3–4: instead of a reset on every run, a normal rerun leaves the data alone and an explicit `--reset` rebuilds it. The user also required demo mode as well as `DEBUG`, and added the rules about unrelated accounts and shared history, which led to the `DemoAccount` marker.
+  - The user grouped the coverage into three TDD cycles instead of the four proposed.
+  - The user made the README's provider-terms wording conditional on current, citable terms. The pages were re-read and are quoted.
+  - The user asked for changed passwords to survive a normal rerun, for withdrawn offers to count as shared history, and for a rollback test that fails `accept_offer` during the rebuild.
+  - The user kept `--reset` testing in the test database only.
+- **Sideways:**
+  - The first RED test errored with `DoesNotExist` instead of failing an assertion; one lookup was changed.
+  - The first run of the refusal test was broken in three ways: the subtests weren't isolated, so each real run leaked into the next; an `IntegrityError` escaped as an error; and the test's own `make_variant` collided with a seeded printing. All three were mechanical fixes before the RED review.
+  - The rollback test passed on its first run. Swapping the command's transaction for a no-op made it fail, which shows it exercises the transaction.
+  - Ruff flagged a loop variable named `l`.
+
 ## 2026-12-07 — /implement Phase 11: sent, received and the exactly-once swap
 
 ### Transcript
@@ -35,7 +442,8 @@ Each entry has this shape:
 - **User messages:** copied word for word. Message 2 was pasted in. The others appear as typed.
 - **Claude's replies:** each turn's final reply, copied word for word, with one change: in reply 5 the temporary settings file's full local path (which includes the Windows user folder) is shortened to "the session scratchpad (`deferred_settings.py`)". Left out are the short progress lines Claude wrote between tool calls (for example "I'll start by reading the handoff note…" and "Formatting only. I'll fix the docstring wording, then let Ruff format.").
 - **Left out:** tool calls, raw tool output, and the `/implement` and `/tdd` skill text Claude read. The session started after `/clear`.
-- **Not included:** Claude's report after the commit and push (the commit hash), which comes after this entry is written. That report is in the conversation.
+- **Added after the commit:** Claude's final report (reply 6), appended at the user's request after the Phase 11 commit (`a13a871`) and left unstaged for Phase 12. As with the other replies, the progress lines before it are left out.
+- **Not included:** that request itself ("Append your Phase 11 completion report…") and Claude's reply to it, which came after the report.
 - **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. Phase 11 makes no provider calls, and no live TCG API or Grok call was made. Tests use the test password `x` only.
 
 **1. User:**
@@ -372,6 +780,27 @@ Once you confirm these pass, I'll do the remaining steps:
 > Everything worked in my browser review. Go ahead and wrap up Phase 11. Record my overall approval and the overlapping-receipts test results in docs/verification/phase-11.md. Update the plan, README, PROMPTS.md, and HANDOFF.md so Phase 12 is next.
 >
 > Rerun all five checks, stage the intended files by name, and scan the staged changes for secrets. Keep .env, local and test databases, and private trade messages out of the commit. If everything passes, commit and push Phase 11, report the commit hash, and stop before starting Phase 12.
+
+**Claude** (added after commit `a13a871`):
+
+Phase 11 is committed and pushed: **`a13a871`**, "Phase 11: sent, received and the exactly-once swap", on `main` (`e01d771..a13a871`). The working tree is clean and in sync with `origin/main`.
+
+- **Checks:** all five passed just before the commit, with 212 tests.
+- **Commit contents:** 16 files, staged by name.
+  - The Phase 11 code, the migration `trading/0005_trade_steps.py`, both new and changed templates, and the CSS.
+  - The tests.
+  - Your Phase 10 summary that was already sitting uncommitted in PROMPTS.md, together with the new Phase 11 entry.
+- **Secret scan of the staged diff:** no API keys, tokens, private keys, email addresses, local user paths or database files. The only trade-message text is the made-up text in test fixtures. `.env`, `db.sqlite3` and `test_db.sqlite3` stayed out because they're git-ignored.
+- **`docs/verification/phase-11.md`:**
+  - your approval: "Everything worked in my browser review";
+  - the overlapping-receipts results: 3 of 3 passes under the project's `IMMEDIATE` setting, and 3 of 3 failures under the temporary `DEFERRED` settings with the exact error `OperationalError('database is locked')`;
+  - your decisions at each review, the TDD table, and the browser walkthrough.
+- **Plan and HANDOFF.md:** the plan marks Phase 11 complete with its notes and new URLs, and both say Phase 12 is next. HANDOFF.md lists the decisions to make for the demo data command.
+- **README:** describes the sent, received and swap flow.
+- **Known limitation added to the README:** once a card is marked sent, the trade can't be cancelled. So if one collector never sends their card or never confirms receipt, the trade stays in progress with both copies reserved. The app has no way to resolve it, and `Trade` isn't in Django admin.
+- **PROMPTS.md:** the new entry has your messages word for word and my end-of-turn replies, with the short progress lines left out. In one reply I shortened the scratchpad path to just the file name, because the full path contains your Windows user folder. The entry's note says so. This final report isn't in the entry.
+
+The temporary settings file and the commit message file are in the session scratchpad, outside the repo. I've stopped here and haven't started Phase 12.
 
 ### Summary
 

@@ -2,7 +2,7 @@
 
 A Django web app where each collector keeps a private collection of exact One Piece Card Game printings and can trade one copy for one copy with other collectors.
 
-**Status:** Phases 1 to 11 of 12 are complete. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
+**Status:** all 12 planned phases are complete, verified in the browser in demo mode. Sign-up, sign-in and sign-out work. Collectors can add a card by searching the catalog by name or card number, or by scanning a photo of the card. Either way they pick the exact printing and grade and confirm it before anything is saved, then see their cards in My Collection. Adding the same printing and grade again raises the quantity. Collectors can remove one or more copies of an entry from My Collection. A removal of more copies than are free is refused, and an entry disappears when its last copy is removed. To record a graded card, remove one Ungraded copy and add it again at its grade.
 
 Each card has a private detail page with its printing, grade, quantity and price estimate, showing the price's source and date. Graded copies show "No graded estimate available" and never borrow the Ungraded price. My Collection shows saved prices and works when a pricing provider is down.
 
@@ -38,7 +38,42 @@ uv run python manage.py migrate
 uv run python manage.py runserver
 ```
 
-Open http://127.0.0.1:8000/ and choose **Sign up**. To use Django admin, create an account with `uv run python manage.py createsuperuser`.
+Open http://127.0.0.1:8000/ and choose **Sign up**, or load the demo data below and sign in as a demo collector. To use Django admin, create an account with `uv run python manage.py createsuperuser`.
+
+### Demo data and demo accounts
+
+With the demo settings from `.env.example`, load two demo collectors and their walkthrough data:
+
+```
+uv run python manage.py seed_demo
+```
+
+| Username | Password | Starting collection |
+|---|---|---|
+| `demo_ana` | `demo-collector-pass` | Captain Redbeard (Ungraded ×2 and PSA 10 ×1), Navigator Mira ×1 (no price), Swordsman Kaito ×3 |
+| `demo_ben` | `demo-collector-pass` | Captain Redbeard (Parallel) ×1, Swordsman Kaito (Reprint) ×2, Shipwright Bram ×1 (no price) |
+
+These logins are for demo data only. Every card is from the fictional demo catalog, and every price is a labelled demo price. The command also creates:
+
+- **one open listing:** Ben's Swordsman Kaito (Reprint), with no offers yet, so you can make, accept and complete a trade from the start;
+- **a separate accepted trade:** Ana's Captain Redbeard (Ungraded) for Ben's Captain Redbeard (Parallel), the same card number in two printings. Neither card is marked sent and the thread is empty, so it can still be cancelled. Ana's Redbeard shows 1 reserved and 1 available; Ben's Parallel is his only copy, so it shows 1 reserved.
+
+Running `seed_demo` again changes nothing: it reports that the demo data already exists, so a walkthrough in progress, its messages and any password the demo collectors changed are kept. To start the walkthrough over:
+
+```
+uv run python manage.py seed_demo --reset
+```
+
+`--reset` deletes the demo collectors' collections, listings, offers, trades and messages, sets their password back to `demo-collector-pass`, and rebuilds the starting state. Their accounts stay. Card printings and prices other collectors share are kept, and other collectors' data is never touched. It all happens in one transaction, so if the rebuild fails, the previous demo data is left as it was.
+
+The command refuses, and changes nothing, when:
+
+- `DJANGO_DEBUG` is off, because the demo password is published here;
+- `CATALOG_PROVIDER`, `VISION_PROVIDER` or `PRICING_PROVIDER` isn't `demo`;
+- `demo_ana` or `demo_ben` belongs to an account the command didn't create (it marks its own accounts and only ever changes those);
+- on `--reset`, a demo collector has any listing, offer or trade with a non-demo collector, including withdrawn or declined offers, because a reset would delete that shared history.
+
+To try the access rules as a third collector, sign up a new account. If that account makes an offer on a demo listing or lists a card the demo collectors offer on, `--reset` will refuse until that history is gone; start from a fresh database (delete `db.sqlite3`, then `migrate` and `seed_demo`) instead.
 
 `uv sync` installs the dependencies from `uv.lock`: Django, python-dotenv and Pillow (used to check uploaded photos), plus Ruff for development.
 
@@ -96,11 +131,26 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
-## Known limitations so far
+## Scope changes
+
+Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.md#change-log). The last ones, from the final phase:
+
+- `seed_demo` marks the accounts it creates and only ever changes those. A rerun keeps the walkthrough's progress; `--reset` rebuilds it. It runs only with `DEBUG` on and every provider set to `demo`.
+- Live catalog images stay as placeholders in this version (see below).
+
+## Known limitations
+
+### Provider terms (checked 2026-12-07)
+
+- **TCG API's Free plan is for non-commercial use only.** Its [pricing page](https://tcgapi.dev/pricing/) lists the Free plan as "Non-commercial use only" and says "Free, Hobby, and Starter plans are for personal and non-commercial use only." The [licensing page](https://tcgapi.dev/legal/licensing/) (updated 2026-12-02) counts a product as commercial when it "generates revenue in any form — directly (subscriptions, paid features) or indirectly (ads, sponsorships, driving sales for a store)". This app has none of those. The [terms](https://tcgapi.dev/legal/terms/) (updated 2026-11-10, §2) also require the account holder to be at least 18.
+- **TCG API data must be deleted within 30 days of cancelling.** The [licensing page](https://tcgapi.dev/legal/licensing/), under "When you cancel", says to "Stop serving provider-sourced records to your users, and delete cached raw records (prices, history, catalog rows sourced from us) within 30 days", and that a value saved on a user's own record "counts as a cached record and is deleted with the rest". The app keeps provider-sourced card details on its `CardVariant` rows, separate from collections and trade history, so they could be removed; collection entries and trades would then lose their card names. Demo data isn't affected.
+- **Live card images aren't shown.** The [licensing page](https://tcgapi.dev/legal/licensing/) says "we do not and cannot grant you rights to the artwork itself" and leaves displaying images to the developer to assess; none of TCG API's pages address hotlinking. Live catalog cards show a placeholder, and images are never stored. Demo cards use self-made mock images.
+
+### The app
 
 - Password reset by email is out of scope. An admin can reset a password in Django admin.
 - An entry's grade can't be edited in place. To record a graded card, remove one Ungraded copy and add it again at its grade.
@@ -109,9 +159,18 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 - Each live price refresh uses one TCG API request (a search by card number), out of the Free plan's 100 a day.
 - The Grok scanner client hasn't been run against the live service from the app yet. It is tested against mocked responses, and Phase 3 was verified in demo mode. A live check is pending, after a review of xAI's data retention terms.
 - Scanning covers English printings only. A non-English card is read, but its exact printing may not be in the catalog, and the app says so.
-- Live catalog images show a placeholder until image permissions are settled. Demo cards use self-made mock images.
 - In demo mode every price is demo data, so the real collection value always reads "No estimate available" and the labelled demo estimate shows instead. A real total needs live TCG API prices.
 - Lost shipments and disputes after a card is marked sent are out of scope. Once a card is marked sent the trade can't be cancelled, so a trade where the other collector never sends their card or never confirms receipt stays in progress, and both reserved copies stay reserved. The app has no way to resolve it.
 - The trade page doesn't update on its own and has no unread badges. Use **Refresh trade** to see new messages and status changes.
 - A pending offer doesn't reserve its copy, so the same copy can be offered on several listings at once. If it's the only free copy, only the first of those offers to be accepted gets it; the others stay pending with a reservation note.
 - Signed-in collectors only: visitors who aren't signed in can't browse listings.
+- Trades and their messages aren't in Django admin, so messages stay private to the two collectors.
+
+### Out of scope in this version (from the PRD)
+
+- Japanese and other non-English printings, and any scanner other than Grok.
+- Graded prices from paid sources, and collector-entered prices.
+- Raw card condition (near mint, played), and editing an entry's grade in place.
+- Trades of more than one copy per side, counteroffers, more than one open listing per entry, listing notes, and viewing another collector's collection.
+- Real-time chat, automatic refresh, unread badges and message attachments.
+- Storing card photos, importing the whole catalog, and scraping any website for card data or prices.

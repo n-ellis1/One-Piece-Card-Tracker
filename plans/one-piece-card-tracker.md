@@ -14,7 +14,8 @@
   - **Phase 9: complete** (2026-12-06). The user verified it in the browser in demo mode. See [docs/verification/phase-09.md](../docs/verification/phase-09.md).
   - **Phase 10: complete** (2026-12-06). The user verified it in the browser in demo mode, after three changes they asked for. See [docs/verification/phase-10.md](../docs/verification/phase-10.md).
   - **Phase 11: complete** (2026-12-07). The user verified it in the browser in demo mode. See [docs/verification/phase-11.md](../docs/verification/phase-11.md).
-  - **Next: Phase 12.**
+  - **Phase 12: complete** (2026-12-07). The user verified it in the browser in demo mode. See [docs/verification/phase-12.md](../docs/verification/phase-12.md).
+  - **All 12 phases are complete.**
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -577,17 +578,27 @@ A management command that's safe to run more than once. It creates two demo coll
 
 The README gets the setup steps, the exact commands, demo mode, the demo logins, links to the PRD, plan, research, prototype and verification notes, and the known limitations from the PRD. The PRD and this plan are updated with any scope changes.
 
+**Status: complete (2026-12-07), verified in demo mode.** Results are in [docs/verification/phase-12.md](../docs/verification/phase-12.md).
+
+- **`uv run python manage.py seed_demo`** (in `trading/management/commands/`) creates `demo_ana` and `demo_ben` (password `demo-collector-pass`), their sample collections, Ben's open Swordsman Kaito (Reprint) listing with no offers, and an accepted trade of Ana's Captain Redbeard (Ungraded) for Ben's Captain Redbeard (Parallel) with nothing marked sent. It builds everything through the app's services, in one transaction.
+- **Reruns (user):** a normal rerun reports that the demo data exists and changes nothing, keeping progress, messages and changed passwords. `--reset` clears the demo collectors' data, restores the password and rebuilds the starting state in one transaction; accounts, markers, shared printings and price estimates are kept.
+- **Marked accounts (user):** new model `accounts.DemoAccount` (migration `accounts/0001_demo_account`). The command only ever changes accounts it marked.
+- **Refusals before any change (user):** `DEBUG` off or any provider not `demo` (checked before the database is touched); an unmarked `demo_ana` or `demo_ben`, and on `--reset` any listing, offer (any status) or trade with a non-demo collector (checked inside the transaction, before any delete or password reset).
+- **Admin:** `Trade` and `TradeMessage` stay out of Django admin (user).
+- **Open decision 2:** live images stay as placeholders (user). **Open decision 3:** TCG API's current terms are cited in the README's known limitations.
+
 ### Automated checks
 
-- [ ] Running the command twice creates no duplicates and no errors.
-- [ ] The command creates the expected users, entries, the open listing, and the accepted trade with nothing marked sent.
-- [ ] The full test suite and all five checks pass.
+- [x] Running the command twice creates no duplicates and no errors. A normal rerun keeps trade progress, messages and changed passwords.
+- [x] The command creates the expected users, entries, the open listing, and the accepted trade with nothing marked sent.
+- [x] **Added (user):** `--reset` restores the starting state and passwords without duplicates and leaves other collectors' data alone; the refusals (13 subtests) change nothing; a reset that fails during the rebuild restores the previous records and password hashes.
+- [x] The full test suite and all five checks pass (216 tests).
 
 ### Browser verification
 
-- [ ] Run the command twice. Sign in as each demo user, and find the open listing and the accepted trade.
-- [ ] Do a full pass against the PRD and the assignment: every core workflow, the validation messages, and the access rules (anonymous, other user, participant).
-- [ ] **Revisit before the final review:** live image permissions (PRD open decision 2). Placeholders stay unless the user decides to show live images. Also re-check whether the provider retention questions (PRD open decision 3) affect the README's known limitations.
+- [x] Run the command twice. Sign in as each demo user, and find the open listing and the accepted trade.
+- [x] Do a full pass against the PRD and the assignment: every core workflow, the validation messages, and the access rules (anonymous, other user, participant). This included the full workflow from listing a card through completing a trade, and cancelling the seeded trade.
+- [x] **Revisit before the final review:** live image permissions (PRD open decision 2). Placeholders stay unless the user decides to show live images. Also re-check whether the provider retention questions (PRD open decision 3) affect the README's known limitations. **Placeholders stay (user). TCG API's current terms are cited in the README.**
 - [ ] The user writes REFLECTION.md in their own words.
 
 ---
@@ -597,8 +608,8 @@ The README gets the setup steps, the exact commands, demo mode, the demo logins,
 | PRD open decision | Default used | Revisit when |
 |---|---|---|
 | 1. Grading companies and half grades | PSA, BGS, CGC, Other, grades 1–10 in half steps, plus Ungraded (approved 2026-12-03) | Only if the list needs to change. It is kept in one place. |
-| 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | Before the final review (Phase 12), or earlier if the user wants live art |
+| 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | **Settled for v1 (user, 2026-12-07): placeholders stay.** Revisit only if the user wants live art. |
 | 3. Provider retention: xAI | Grok client built and mocked. Demo mode in all checks. The optional live check is pending. | Before any live Grok scan (built in Phase 3, not run yet) |
-| 3. Provider retention: TCG API | TCG API catalog and pricing clients built and mocked. Demo mode in all checks. | Before relying on live TCG API data (Phases 2 and 5), and when writing the known limitations (Phase 12) |
+| 3. Provider retention: TCG API | TCG API catalog and pricing clients built and mocked. Demo mode in all checks. Current terms cited in the README's known limitations (2026-12-07). | Before relying on live TCG API data |
 
 Unverified provider assumptions from the PRD, such as the 90% scan target, ID stability across days and single-variant refresh cost, don't block any phase. They are checked live and recorded in `docs/research/live-provider-checks.md`.
