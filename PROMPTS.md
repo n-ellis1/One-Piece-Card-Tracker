@@ -28,6 +28,128 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-08 — README data relationships, then My Collection pagination (PRD story 95)
+
+### Transcript
+
+- **User messages:** copied word for word, as typed. The session started after `/clear`.
+- **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "Reading the My Collection view, template and tests now; next I'll add the pagination and its tests." and "Now the full project checks:").
+- **Left out:** tool calls and raw tool output, including the test runs' output and the scratch patch used to stage one README hunk.
+- **Not included:** Claude's reply to message 4 (the commit report), which comes after this entry is written.
+- **Privacy:** no API keys, photos, private trade messages or personal details appeared in the conversation. No local paths appear below.
+
+**1. User:**
+
+> Update README.md to explain the existing data relationships for the final project rubric. Check collection/models.py first. Explain that one collector can have many CollectionEntry records, and one CardVariant can appear in many collectors’ entries. Together, those relationships form a many-to-many relationship between collectors and card variants through CollectionEntry. The join model also stores the quantity and grade for each collector’s exact printing.
+>
+> Keep the changes limited to the README. Leave the models, migrations, and app code alone. Show me the diff before committing.
+
+**Claude:**
+
+I've added a "Data relationships" section to `README.md`, placed just before "Project documents". It's the only file changed; the models, migrations and app code are untouched. Nothing is staged or committed yet.
+
+```diff
+@@ -145,6 +145,19 @@
++## Data relationships
++
++A collection is built from three models: Django's `User` (the collector), `CardVariant` in `catalog/models.py` (one exact printing: card number, name, set, rarity and finish), and `CollectionEntry` in `collection/models.py`, which links the two.
++
++- **One collector has many collection entries.** `CollectionEntry.owner` is a foreign key to the user (`related_name="collection_entries"`), so `user.collection_entries` lists every card in that collector's collection.
++- **One card variant appears in many collectors' entries.** `CollectionEntry.variant` is a foreign key to `CardVariant` (also `related_name="collection_entries"`), so `variant.collection_entries` lists the entries of every collector who owns that printing.
++- **Together, these make a many-to-many relationship between collectors and card variants, through `CollectionEntry`.** A collector can own many printings, and a printing can be owned by many collectors. No `ManyToManyField` is declared; `CollectionEntry` is the join model: instead of a plain link table, each row also stores the details of that collector's copies of that exact printing:
++  - `quantity`: how many copies they own;
++  - `grading_company` and `grade`: the grade, for example Ungraded, or PSA with grade 10;
++  - `added_at`: when the entry was created.
++
++A unique constraint allows one entry per owner, printing and grade, so adding the same printing at the same grade raises its quantity instead of creating a second row. The same printing at a different grade, such as Ungraded ×2 and PSA 10 ×1, gets its own entry. Deleting a collector deletes their entries (`CASCADE`); a card variant that is still in someone's collection can't be deleted (`PROTECT`).
+```
+
+Some things in it come from `collection/models.py` rather than your request:
+- **Grade is two fields.** The model stores it as `grading_company` plus `grade`, so the section names both.
+- **No `ManyToManyField`.** The section says this outright so a grader doesn't go looking for one in the code.
+- **Constraint and delete rules.** I described the unique constraint (one entry per owner, printing and grade) and what happens on delete, because they explain why adding the same printing raises its quantity. Tell me if you'd rather leave that paragraph out.
+
+If the diff looks right, should I commit it with the message "Document the collector–card variant data relationships in the README"? I'll only push if you ask.
+
+**2. User:**
+
+> Add pagination to My Collection with 12 entries per page. Apply pagination after the existing search and sort, and preserve both settings when I move between pages. Start on page 1 when I change the search or sort. Keep the collection totals based on the entire collection. Test with at least 13 entries, run the project checks, and let me verify it in the browser before committing.
+
+**Claude:**
+
+My Collection now shows 12 entries a page. All five project checks pass, including 264 tests. Nothing is staged or committed, so it's ready for you to check in the browser.
+
+**How it works**
+- **Order of steps:** search and sort run on the whole collection first, then the results are split into pages of 12.
+- **Page links:** First, Previous, Next and Last appear below the grid with "Page N of M". Each link keeps the search and sort.
+- **Back to page 1:** the search/sort form doesn't remember the page, so a new search or sort starts on page 1. So does "Clear search".
+- **Totals:** the estimated collection value and the demo estimate still cover the whole collection on every page.
+- **Count line:** "Showing 13–14 of 14 entries", or with a search, "Showing 1–12 of 13 matching entries · 14 in your collection". When everything fits on one page, it reads the same as before.
+- **Odd page numbers:** I made one choice you didn't ask for. A page number that isn't a number, or is 0 or negative, now goes to page 1. Django's default sends 0 and negatives to the *last* page. A page past the end shows the last page.
+
+The change is in `collection/views.py`, `collection/templates/collection/index.html` and `static/css/site.css`. The new `PaginationTests` use 14 entries: 13 that match a "crew" search and one that doesn't. They cover the paging order, the links keeping search and sort, the reset to page 1, the totals, odd page numbers, and the single-page case.
+
+As CLAUDE.md requires for a scope change, I also updated the docs: PRD story 95 and a change-log entry, the plan, the README, and a new verification note at `docs/verification/post-v1-collection-pagination.md`. The note marks your browser check as pending.
+
+**To try it in the browser**
+
+1. Load the demo data, then give `demo_ana` 10 extra Kaito entries (PSA 1–10), for 14 in all:
+   ```
+   uv run python manage.py seed_demo
+   uv run python manage.py shell -c "from collection.models import CollectionEntry as E; e = E.objects.get(owner__username='demo_ana', variant__name='Swordsman Kaito'); print(sum(E.objects.get_or_create(owner=e.owner, variant=e.variant, grading_company='PSA', grade=str(g), defaults={'quantity': 1})[1] for g in range(1, 11)))"
+   ```
+   It should print `10`. Running `seed_demo --reset` removes them afterwards.
+2. Run `uv run python manage.py runserver`, sign in as `demo_ana` / `demo-collector-pass`, and open My Collection.
+3. Check:
+   - Page 1 has 12 posters; Next shows the other 2.
+   - With Name A–Z, Next and Previous keep the sort.
+   - Searching "kaito" gives one page with no page links.
+   - Searching "a" gives 2 pages. On page 2, changing the sort sends you back to page 1 with the search still there.
+   - The collection value is the same everywhere.
+
+Let me know what you see, and I'll record it in the verification note.
+
+**For the commits:** `README.md` still has last turn's uncommitted "Data relationships" section alongside the pagination lines. I'd suggest two commits: that README section on its own first, then the pagination change. I'll wait for your go-ahead before staging anything.
+
+**3. User:**
+
+> Pagination worked in my browser test. Record that in the verification notes, then commit the README data-relationships section separately from the pagination changes and push both. Keep my local .env and test database changes out of the commits.
+
+**Claude:**
+
+I recorded your browser check and pushed both commits to `origin/main`. PowerShell reported exit code 255 because git writes progress to stderr, but the push went through: `6acfe30..ca3c1d4`, and `main` is level with `origin/main`.
+
+1. **`a255352` Document the collector-card variant data relationships in the README:** only the 13-line Data relationships section of `README.md`.
+2. **`ca3c1d4` Paginate My Collection, 12 entries a page (PRD story 95):** the view, template, CSS and tests, the README pagination lines, the PRD story and change-log entry, the plan entry, and the verification note.
+
+**Verification notes:** `docs/verification/post-v1-collection-pagination.md` now says the browser check passed: you tested pagination on 2026-12-08, it worked, and no corrections were needed. I also marked it as verified in the PRD change log and complete in the plan.
+
+**Your local files:** `.env` and `db.sqlite3` are git-ignored and weren't in either commit, and nothing is left uncommitted. The test database is deleted after each test run. The 10 extra Kaito entries for `demo_ana` exist only in your local `db.sqlite3`; `uv run python manage.py seed_demo --reset` removes them.
+
+`PROMPTS.md` doesn't have this session yet. CLAUDE.md asks for it to be added before you run `/clear` or end the session. Do you want me to add it now?
+
+**4. User:**
+
+> Add this session to PROMPTS.md, including the README relationship update, the pagination change, my browser verification, and commits a255352 and ca3c1d4. Commit and push the log update, then stop.
+
+### Summary
+
+- **Outcome:**
+  - **README data relationships (commit `a255352`):** a new "Data relationships" section explains that one collector has many `CollectionEntry` rows and one `CardVariant` appears in many collectors' entries, so collectors and card variants are many-to-many through `CollectionEntry`. The join model stores `quantity`, `grading_company` and `grade`, and `added_at`. The section also covers the unique constraint and the `CASCADE` and `PROTECT` delete rules. Only the README changed.
+  - **My Collection pagination (PRD story 95, commit `ca3c1d4`):** 12 entries a page, applied after search and sort. The First, Previous, Next and Last links keep the search and sort, and a new search or sort starts on page 1 because the form has no page field. The estimated collection value and demo estimate still cover the whole collection. `PaginationTests` (6 tests, 14 entries) were added; the suite has 264 tests and all five checks pass.
+  - **Browser verification:** the user tested pagination in the browser with `demo_ana` given 10 extra entries, and reported that it worked. It's recorded in `docs/verification/post-v1-collection-pagination.md`, the PRD change log and the plan.
+  - **Docs:** PRD (story 95, status line, change log), plan, README (status, project documents, scope changes) and a new verification note.
+- **Deviations:**
+  - Claude chose, without being asked, to send a page number of 0, a negative number or a non-number to page 1, instead of Django's default of sending 0 and negatives to the last page, and flagged the choice.
+  - Claude added the PRD, plan and verification-note updates that CLAUDE.md requires for a scope change; the user's request didn't mention them.
+  - Claude suggested splitting the README section and pagination into two commits, and the user agreed.
+- **Sideways:**
+  - The first pagination test run failed for pages `0` and `-1`, because Django's `get_page()` sends them to the last page; Claude added `_page_number()` to fix it.
+  - `ruff format --check` failed on one long test line; `ruff format` reflowed it.
+  - `README.md` held both the data-relationships section and the pagination lines, so Claude staged only the first hunk with `git apply --cached` from a filtered patch.
+  - The first commit attempt piped its message to `git commit -F -` from PowerShell. Git read the message as a pathspec, so nothing was committed; Claude retried with `-m`.
+  - `git push` exited with code 255 in PowerShell because git writes progress to stderr, but the push succeeded.
+
 ## 2026-12-08 — LC-08: xAI terms review and the first live Grok scan, then card artwork throughout trading
 
 ### Transcript
