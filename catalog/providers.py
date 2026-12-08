@@ -17,6 +17,7 @@ from django.conf import settings
 
 from . import demo_catalog
 from .images import display_image_url
+from .links import tcgplayer_product_url
 
 DEMO = "demo"
 TCGAPI = "tcgapi"
@@ -92,6 +93,10 @@ class CatalogCard:
     @property
     def display_image(self):
         return display_image_url(self.is_demo, self.image_url)
+
+    @property
+    def tcgplayer_url(self):
+        return tcgplayer_product_url(self.is_demo, self.tcgplayer_id)
 
     def to_dict(self):
         return asdict(self)

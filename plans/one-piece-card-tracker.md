@@ -16,6 +16,7 @@
   - **Phase 11: complete** (2026-12-07). The user verified it in the browser in demo mode. See [docs/verification/phase-11.md](../docs/verification/phase-11.md).
   - **Phase 12: complete** (2026-12-07). The user verified it in the browser in demo mode. See [docs/verification/phase-12.md](../docs/verification/phase-12.md).
   - **All 12 phases are complete.**
+  - **After the final phase (2026-12-07): View on TCGplayer link (PRD story 92, LC-06).** A small follow-up outside the 12 phases. Live search results and the confirm page link to the exact printing's TCGplayer product page in a new tab. Placeholders stay. **Complete:** the user approved it in the browser. See [docs/verification/post-v1-tcgplayer-link.md](../docs/verification/post-v1-tcgplayer-link.md).
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -96,7 +97,7 @@ Durable decisions that apply across all phases:
   - live provider results never come from or mix with the demo catalog
 
   The real OP07-109 results stay in the live provider notes only.
-- **Images:** tiles, candidates and card detail show a placeholder wherever a live catalog image can't be displayed. Images are never stored locally.
+- **Images:** tiles, candidates and card detail show a placeholder wherever a live catalog image can't be displayed. Images are never stored locally. Since LC-06, live candidates and the confirm page also link to the TCGplayer product page (story 92).
 
 ---
 
@@ -608,7 +609,7 @@ The README gets the setup steps, the exact commands, demo mode, the demo logins,
 | PRD open decision | Default used | Revisit when |
 |---|---|---|
 | 1. Grading companies and half grades | PSA, BGS, CGC, Other, grades 1–10 in half steps, plus Ungraded (approved 2026-12-03) | Only if the list needs to change. It is kept in one place. |
-| 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | **Settled for v1 (user, 2026-12-07): placeholders stay.** Revisit only if the user wants live art. |
+| 2. Live catalog image permissions | Placeholders wherever live images can't be displayed. Demo uses self-made mock images. | **Settled for v1 (user, 2026-12-07): placeholders stay.** LC-06 found no source granting display rights, so a View on TCGplayer link was added instead. Revisit embedded thumbnails once display permission is confirmed with TCG API and, ideally, TCGplayer. Then keep View on TCGplayer only as a fallback for missing or broken images (user). |
 | 3. Provider retention: xAI | Grok client built and mocked. Demo mode in all checks. The optional live check is pending. | Before any live Grok scan (built in Phase 3, not run yet) |
 | 3. Provider retention: TCG API | TCG API catalog and pricing clients built and mocked. Demo mode in all checks. Current terms cited in the README's known limitations (2026-12-07). | Before relying on live TCG API data |
 

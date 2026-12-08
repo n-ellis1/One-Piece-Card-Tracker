@@ -2,7 +2,7 @@
 <ul class="candidate-list">
   {% for result in results %}
     <li class="paper-panel candidate">
-      {% include "collection/includes/card_summary.html" with card=result.card %}
+      {% include "collection/includes/card_summary.html" with card=result.card show_tcgplayer_link=True %}
       <form method="get" action="{% url 'collection:confirm' %}">
         <input type="hidden" name="t" value="{{ result.token }}">
         <input type="hidden" name="q" value="{{ query }}">

@@ -20,7 +20,7 @@
 - **REFLECTION.md:** the user writes it in their own words.
 - **Live provider checks** (optional, recorded in `docs/research/live-provider-checks.md`):
   - **TCG API catalog and pricing:** checked end to end once in LC-05 (2026-12-08): OP07-109 Monkey.D.Luffy (TR), ID 704647, saved at $117.40. That check found Cloudflare blocking Python's default User-Agent; the client now sends `card-tracker/1.0`, and 401/403 show a clear, non-retryable message. Whether TCG API recommends a User-Agent format is undocumented; a draft question to their support is in the conversation, not sent. The current terms are cited in the README.
-  - **Live artwork:** a separate follow-up. Placeholders stay.
+  - **Live artwork:** LC-06 (2026-12-07) found no source granting display rights. Placeholders stay; live search results and the confirm page link to the TCGplayer product page instead (PRD story 92). Embedded thumbnails wait for confirmed permission.
   - **Grok scanning:** not run. Revisit xAI's retention and training terms first (PRD open decision 3).
 - **Local `.env` is in live mode** (`CATALOG_PROVIDER=tcgapi`, `PRICING_PROVIDER=tcgapi`) since LC-05. Set both back to `demo` and restart the server before running `seed_demo`, which refuses outside demo mode.
 - **Real (non-demo) collection totals** have been checked only in tests and a headless render.

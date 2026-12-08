@@ -214,6 +214,7 @@ a.btn { text-decoration: none; display: inline-block; }
 .card-facts dt { font-weight: bold; color: var(--muted); }
 .card-facts dd { margin: 0; }
 .card-facts .card-name { grid-column: 1 / -1; font-size: 1.15rem; font-weight: bold; }
+.tcgplayer-link { flex-basis: 100%; margin: 0; }
 .demo-label {
   flex-basis: 100%; margin: 0; font-size: .9rem; font-weight: bold;
   color: var(--red-dark); border: 2px solid var(--red-dark); padding: 2px 8px; width: fit-content;

@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from . import demo_scans
+from .links import tcgplayer_product_url
 from .models import CardVariant
 from .pricing import (
     DemoPricingProvider,
@@ -87,6 +88,25 @@ TCGAPI_RESPONSE = {
 
 def fake_response(payload):
     return io.BytesIO(json.dumps(payload).encode())
+
+
+class TcgplayerProductUrlTests(SimpleTestCase):
+    """LC-06: a link to the exact printing's product page, never for demo cards."""
+
+    def test_a_live_printing_links_to_its_exact_product_page(self):
+        self.assertEqual(
+            tcgplayer_product_url(False, "564551"), "https://www.tcgplayer.com/product/564551"
+        )
+        self.assertEqual(
+            tcgplayer_product_url(False, 545908), "https://www.tcgplayer.com/product/545908"
+        )
+
+    def test_demo_cards_and_missing_or_malformed_ids_get_no_link(self):
+        self.assertIsNone(tcgplayer_product_url(True, "564551"))
+        malformed = ["0", "-5", "12a", "1.5", " 564551", "564551/../x", "５６４", "1" * 13]
+        for bad in [None, "", *malformed]:
+            with self.subTest(tcgplayer_id=bad):
+                self.assertIsNone(tcgplayer_product_url(False, bad))
 
 
 @mock.patch("catalog.providers.urllib.request.urlopen")

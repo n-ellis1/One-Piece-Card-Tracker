@@ -1291,6 +1291,86 @@ def tcgapi_urlopen(*args, **kwargs):
     return catalog_tests.fake_response(catalog_tests.TCGAPI_RESPONSE)
 
 
+# The LC-01 rows plus one with no tcgplayer_id, which must get no link.
+NO_TCGPLAYER_ID_ROW = {
+    "id": 999001,
+    "tcgplayer_id": None,
+    "name": "Monkey.D.Luffy (No Product Page)",
+    "number": "OP07-109",
+    "set_name": "One Piece Promotion Cards",
+    "rarity": "SR",
+    "printing": "Foil",
+    "image_url": "",
+    "market_price": None,
+    "market_price_as_of": None,
+}
+
+
+def tcgapi_urlopen_with_missing_id(*args, **kwargs):
+    payload = dict(catalog_tests.TCGAPI_RESPONSE)
+    payload["data"] = [*payload["data"], NO_TCGPLAYER_ID_ROW]
+    return catalog_tests.fake_response(payload)
+
+
+def tcgplayer_link(product_id):
+    return (
+        f'<a href="https://www.tcgplayer.com/product/{product_id}" target="_blank" '
+        'rel="noopener noreferrer">View on TCGplayer'
+        '<span class="visually-hidden"> (opens in a new tab)</span>'
+        '<span aria-hidden="true"> ↗</span></a>'
+    )
+
+
+@override_settings(CATALOG_PROVIDER="tcgapi", PRICING_PROVIDER="tcgapi", TCGAPI_KEY="test-key")
+@mock.patch("catalog.providers.urllib.request.urlopen", side_effect=tcgapi_urlopen_with_missing_id)
+class TcgplayerLinkTests(TestCase):
+    """LC-06: live results and the confirm page link to the exact TCGplayer product page."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_user(username="usopp", password="x"))
+
+    def test_each_live_result_links_to_its_own_product_page_in_a_new_tab(self, _):
+        page = self.client.get(reverse("collection:search"), {"q": "OP07-109"})
+
+        for product_id in ("545907", "545908", "579983"):
+            self.assertContains(page, tcgplayer_link(product_id), count=1, html=True)
+        self.assertContains(page, "View on TCGplayer", count=3)
+        # The row without a tcgplayer_id is listed, with no link and the placeholder.
+        self.assertContains(page, "Monkey.D.Luffy (No Product Page)")
+        self.assertContains(page, "Image not shown", count=4)
+
+    def test_the_confirm_page_links_to_the_selected_printing_only(self, _):
+        token = select_token(self.client, "OP07-109", "Monkey.D.Luffy (109) (Parallel)")
+
+        page = self.client.get(reverse("collection:confirm"), {"t": token, "q": "OP07-109"})
+
+        self.assertContains(page, tcgplayer_link("545908"), count=1, html=True)
+        self.assertContains(page, "View on TCGplayer", count=1)
+        self.assertContains(page, "Image not shown")
+
+    def test_a_printing_without_a_tcgplayer_id_confirms_without_a_link(self, _):
+        token = select_token(self.client, "OP07-109", "Monkey.D.Luffy (No Product Page)")
+
+        page = self.client.get(reverse("collection:confirm"), {"t": token, "q": "OP07-109"})
+
+        self.assertContains(page, "Confirm this printing")
+        self.assertNotContains(page, "View on TCGplayer")
+        self.assertNotContains(page, "tcgplayer.com")
+
+
+@override_settings(CATALOG_PROVIDER="demo")
+class DemoCardsHaveNoTcgplayerLinkTests(TestCase):
+    def test_demo_results_and_confirm_page_have_no_tcgplayer_link(self):
+        self.client.force_login(User.objects.create_user(username="franky", password="x"))
+        results = self.client.get(reverse("collection:search"), {"q": "OP99-001"})
+        token = select_token(self.client, "OP99-001", "Captain Redbeard")
+        confirm = self.client.get(reverse("collection:confirm"), {"t": token, "q": "OP99-001"})
+
+        for page in (results, confirm):
+            self.assertNotContains(page, "View on TCGplayer")
+            self.assertNotContains(page, "tcgplayer.com")
+
+
 @override_settings(CATALOG_PROVIDER="tcgapi", PRICING_PROVIDER="tcgapi", TCGAPI_KEY="test-key")
 @mock.patch("catalog.providers.urllib.request.urlopen", side_effect=tcgapi_urlopen)
 class TcgApiPricingFlowTests(TestCase):

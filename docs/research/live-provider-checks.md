@@ -456,6 +456,73 @@ A read-only database check then confirmed the save:
 
 ---
 
+## LC-06: reference images and product pages for OP07-109's regular, Parallel and TR printings
+
+- **Date:** 2026-12-07 local.
+- **Question:** can search results show a reference image for each exact printing, and may they? If not, can they link to each printing's product page instead?
+- **TCG API requests used: 0.** The image URLs came from saved data. The image and product-page requests below went to TCGplayer, not TCG API, and needed no key.
+
+### A. Image URLs: distinct per printing (pass)
+
+| Printing | Provider `id` | `tcgplayer_id` | `image_url` | Source |
+|---|---|---|---|---|
+| Monkey.D.Luffy (109), regular | 703552 | 545907 | `https://product-images.tcgplayer.com/fit-in/400x400/545907.jpg` | LC-01 pattern; the test fixtures |
+| Monkey.D.Luffy (109) (Parallel) | 703664 | 545908 | `…/545908.jpg` | LC-01 pattern; the test fixtures |
+| Monkey.D.Luffy (TR) | 704647 | 564551 | `…/564551.jpg` | The `CardVariant` row saved from LC-05's live search (read-only database check) |
+
+LC-01 recorded that every `image_url` is keyed by `tcgplayer_id`. Each printing has its own `tcgplayer_id`, so each has its own image URL.
+
+### B. Do the pictures match the printings? (pass on what's visible)
+
+All three images were downloaded once (HTTP 200, JPEG, 40–45 KB each) and viewed. They are not kept in the repo.
+
+- **545907, regular:** cartoon-style artwork of Luffy grinning and pointing at the viewer, with a pastel background. OP07-109, SR. **No watermark.**
+- **545908, Parallel:** different artwork, with a large red fist in the foreground. OP07-109, SR. Large **"SAMPLE"** watermark.
+- **564551, TR:** different again, Luffy in a red jumpsuit against an Egghead skyline, with a small **"TR"** mark beside the card number. Large **"SAMPLE"** watermark.
+
+The three images are different artwork and agree with each row's name and rarity. **Not checked against Bandai's official card list:** the list loaded only OP-18 cards, so OP07-109 couldn't be found there. The user's own TR copy is the quickest independent check. **Watermarking is inconsistent:** the regular image has none, while the Parallel and TR images do.
+
+### C. Who hosts the images
+
+`product-images.tcgplayer.com`, owned by TCGplayer and served through Amazon CloudFront (`Server: CloudFront`, `Cache-Control: max-age=31536000,public`). TCG API's [Cards reference](https://tcgapi.dev/api/cards/) shows a different TCGplayer hostname in its example (`tcgplayer-cdn.tcgplayer.com/product/...`), so the image host isn't guaranteed to stay the same.
+
+### D. Terms for embedding and caching (checked 2026-12-07)
+
+- **TCG API** ([licensing](https://tcgapi.dev/legal/licensing/), updated 2026-12-02; [terms](https://tcgapi.dev/legal/terms/), updated 2026-11-10):
+  - "we do not and cannot grant you rights to the artwork itself."
+  - Displaying card images "is common industry practice, but it's your responsibility to assess".
+  - "you can build on our pricing data without displaying images at all."
+  - Caching covers "API responses" during an active subscription. Storing the `image_url` string fits that rule. Hotlinking and storing image files are not addressed.
+  - "Don't state or imply that TCG API, TCGPlayer, or any game publisher endorses or is affiliated with your product."
+- **TCGplayer:**
+  - **Couldn't be read directly:** www.tcgplayer.com loads its text with JavaScript, and help.tcgplayer.com returned HTTP 403 to the fetch tool.
+  - **A search summary only (unverified wording):** the [Terms of Service](https://help.tcgplayer.com/hc/en-us/articles/205004918-Terms-of-Service) (last updated 2023-09-27) treat site graphics and card databases as TCGplayer's property, needing written permission for use elsewhere.
+  - **Their [API terms](https://help.tcgplayer.com/hc/en-us/articles/360061115874-TCGplayer-API-Terms-Conditions)** apply only to their own API, which isn't taking new developers (research §4).
+- **Bandai** ([official site](https://en.onepiece-cardgame.com/) footer): "©Eiichiro Oda/Shueisha … All images, text and data on this website may not be reproduced without permission." No fan-site, app or linking policy was found. The July 2026 [IP notice](https://en.onepiece-cardgame.com/news/02_382.html) covers unauthorized products, not image display.
+
+**Finding:** no source grants permission to display or hotlink the images. The closest wording, from TCGplayer and Bandai, points toward asking first. Storing the image files is the clearest no.
+
+### E. Product pages: does `/product/<tcgplayer_id>` open the exact printing? (pass)
+
+- **`https://www.tcgplayer.com/product/<id>`** returned HTTP 200 with no redirect for all three IDs. The raw HTML is the same JavaScript shell for each, so the product only appears after the page's script runs. The Claude in Chrome extension wasn't connected, so this session couldn't check the page in a browser.
+- **TCGplayer's product-details endpoint,** `https://mp-search-api.tcgplayer.com/v2/product/<id>/details`, is the one the product page loads its data from. It's undocumented, so it was used only for this check and isn't used by the app:
+
+  | `tcgplayer_id` | `productName` | `setName` | Number | Rarity |
+  |---|---|---|---|---|
+  | 545907 | Monkey.D.Luffy (109) | OP07: 500 Years in the Future | OP07-109 | SR |
+  | 545908 | Monkey.D.Luffy (109) (Parallel) | OP07: 500 Years in the Future | OP07-109 | SR |
+  | 564551 | Monkey.D.Luffy (TR) | OP08: Two Legends | OP07-109 | TR |
+
+  Each ID matches its catalog row exactly.
+- **Browser check by the user:** passed (2026-12-07). See [the verification notes](../verification/post-v1-tcgplayer-link.md).
+
+### Decision (user, 2026-12-07)
+
+- **Placeholders stay.** Embedded thumbnails are a follow-up once display permission is confirmed with TCG API and, ideally, TCGplayer.
+- **A "View on TCGplayer" link** goes on each live search result and on the confirm page when the `tcgplayer_id` is valid. It opens in a new tab so the collector can compare artwork and come back to their selection. This is PRD story 92.
+
+---
+
 ## Still to do for §9.1
 
 - **Japanese coverage (out of scope for the first version):** whether TCG API covers Japanese printings more broadly is unverified. Revisit only if the scope changes.

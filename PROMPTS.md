@@ -28,15 +28,163 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
-## 2026-12-07 — /implement Phase 12: demo data command, README and the full-app check
+## 2026-12-07 — LC-06: reference images for exact printings, then the View on TCGplayer link
+
+### Transcript
+
+- **User messages:** copied word for word, as typed. The session started after `/clear`.
+- **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "The saved TR row holds…" and "Now the LC-06 entry, placed before 'Still to do':").
+- **Left out:** tool calls, raw tool output, the Chrome-browser skill text Claude read, a page-publishing guide Claude loaded by mistake and didn't use, and the reports of the three background page readers (TCGplayer's terms, TCG API's licensing and terms, Bandai's site).
+- **Not included:** Claude's reply to message 3 (the commit report), which comes after this entry is written. It is in the conversation.
+- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. No TCG API request was made. The image and product-page requests went to TCGplayer and needed no key. A local scratch-folder path in reply 1 is replaced with "[local scratch folder]", as earlier entries leave local paths out.
+
+**1. User:**
+
+> Check whether we can show reference images for each exact printing in the search results. Start with the LC-05 results for OP07-109, especially Monkey.D.Luffy (TR), provider ID 704647. Reuse the saved response or research notes if they include image URLs. If needed, make one live catalog request and keep the API key out of the output.
+>
+> Check whether the regular, Parallel, and TR results have distinct image URLs and whether the pictures actually match those printings. Identify who hosts the images and check their current terms for embedding and caching. Tell me what you can verify, what’s still unclear, and what you recommend before changing any code.
+
+**Claude:**
+
+I checked the three printings without a new catalog request. The images are distinct and look right for each printing, but I couldn't verify that we're allowed to show them, so I recommend not embedding them yet.
+
+## What I could verify
+
+**URLs.** The local database holds the saved TR row from the live LC-05 search: `https://product-images.tcgplayer.com/fit-in/400x400/564551.jpg`. The other two URLs come from LC-01, which recorded that every `image_url` is keyed by `tcgplayer_id`, and match the URLs in the test fixtures. I didn't need to spend API quota.
+
+| Printing | Provider ID | `tcgplayer_id` | Image |
+|---|---|---|---|
+| Regular (SR) | 703552 | 545907 | `…/545907.jpg` |
+| Parallel | 703664 | 545908 | `…/545908.jpg` |
+| TR, Two Legends | 704647 | 564551 | `…/564551.jpg` |
+
+**The pictures.** I downloaded all three (HTTP 200, about 40–45 KB each) and looked at them. Each is different artwork, all marked OP07-109:
+- **Regular:** a cartoon-style grinning Luffy pointing forward. No watermark.
+- **Parallel:** different art, with a huge red fist in the foreground and a large **SAMPLE** watermark.
+- **TR:** different again, Luffy in a red jumpsuit against an Egghead skyline. There's a small "TR" mark next to the card number, and the same **SAMPLE** watermark.
+
+So the three URLs are distinct, and the images line up with the names and the TR mark. Two caveats:
+- **Not checked against Bandai:** the official card list I tried only showed OP-18 cards, so I couldn't find OP07-109 there. Comparing your physical TR copy to the image would be the quickest check.
+- **Inconsistent watermark:** only some printings have it. Users would see a clean regular card next to stamped Parallel and TR cards.
+
+**Who hosts them.** TCGplayer (owned by eBay) serves them through Amazon's CloudFront CDN, with `Cache-Control: public, max-age=31536000`. TCG API's docs show a different hostname in their example (`tcgplayer-cdn.tcgplayer.com`), so the host may change over time.
+
+## Terms (checked today)
+
+- **TCG API** ([licensing](https://tcgapi.dev/legal/licensing/), updated 2026-12-02; [terms](https://tcgapi.dev/legal/terms/), updated 2026-11-10):
+  - They "do not and cannot grant you rights to the artwork itself."
+  - Showing images is "common industry practice, but it's your responsibility to assess."
+  - Caching is allowed for "API responses" during an active subscription, so storing the URL string is fine. Hotlinking and storing the image files themselves aren't addressed.
+  - Don't imply that TCGplayer or the publisher endorses the app.
+- **TCGplayer:** I couldn't read their terms directly. The site loads its text with JavaScript, and their help center returned 403. A search summary of their [Terms of Service](https://help.tcgplayer.com/hc/en-us/articles/205004918-Terms-of-Service) (last updated 2023-09-27) says site graphics and card databases are TCGplayer's property and need written permission to use elsewhere. I couldn't confirm that wording myself. Their [API terms](https://help.tcgplayer.com/hc/en-us/articles/360061115874-TCGplayer-API-Terms-Conditions) only cover their own API, which isn't taking new developers.
+- **Bandai** (official site footer): "©Eiichiro Oda/Shueisha… All images, text and data on this website may not be reproduced without permission." I found no fan-site or app policy.
+
+## Still unclear
+
+- TCGplayer's exact wording on hotlinking or embedding its product images. I've only seen it through a search summary, which points toward "permission needed."
+- Whether "SAMPLE" images are meant for use outside TCGplayer at all.
+- Whether TCG API's 30-day deletion after cancelling covers image URLs.
+
+## Recommendation
+
+1. **Don't embed or cache the images yet.** No source grants permission, and the closest wording from TCGplayer and Bandai leans toward asking first. Storing the image files locally is the clearest no. This also keeps you consistent with PRD open decision 2, which you settled on 2026-12-07 as placeholders for v1.
+2. **A low-risk improvement:** keep the placeholder and add a "View on TCGplayer" link for each candidate, built from `tcgplayer_id`. That shows the exact printing without displaying the artwork. It would be a small scope change, so I'd record it in the PRD first.
+3. **If you want real thumbnails later:** ask TCG API support, and ideally TCGplayer, whether hotlinking from a non-commercial app is allowed. Then put it behind a setting that's off by default, never store the files, and log it as a scope change.
+
+I haven't changed any code or docs. If you want, I can add these results as an LC-06 entry in `docs/research/live-provider-checks.md`. Before you `/clear`, I'll also need to add this session to `PROMPTS.md`.
+
+The downloaded images are in [local scratch folder] if you want to compare them with your card.
+
+Sources:
+- [TCG API Data Licensing](https://tcgapi.dev/legal/licensing/)
+- [TCG API Terms of Service](https://tcgapi.dev/legal/terms/)
+- [TCG API Cards reference](https://tcgapi.dev/api/cards/)
+- [TCGplayer Terms of Service](https://help.tcgplayer.com/hc/en-us/articles/205004918-Terms-of-Service)
+- [TCGplayer API Terms & Conditions](https://help.tcgplayer.com/hc/en-us/articles/360061115874-TCGplayer-API-Terms-Conditions)
+- [ONE PIECE Card Game official site](https://en.onepiece-cardgame.com/)
+- [Bandai IP notice](https://en.onepiece-cardgame.com/news/02_382.html)
+
+**2. User:**
+
+> Record these findings as LC-06 and update the PRD. Keep the image placeholders, and add a View on TCGplayer link to each live search result and its confirmation page when there’s a valid tcgplayer_id. Open it in a new tab so I can compare artwork and return to my selection.
+>
+> Verify that the links open the exact product pages for the regular, Parallel, and TR Luffy printings. Then run the five checks and let me try the links before committing or pushing. Leave embedded thumbnails for a follow-up once display permission is confirmed.
+
+**Claude:**
+
+I've added the View on TCGplayer link, recorded the findings as LC-06 and updated the PRD, and all five checks pass. Nothing is staged, committed or pushed, and the placeholders stay everywhere.
+
+**The three Luffy links go to the exact product pages.** Each one opened with HTTP 200 and no redirect. The page itself loads its content with JavaScript, and the Chrome extension wasn't connected, so I couldn't view it in a browser. Instead I checked each ID against TCGplayer's product-data endpoint, which the product page loads from. It's undocumented, so I used it only for this check and the app doesn't call it.
+
+| Printing | Link | TCGplayer's product data |
+|---|---|---|
+| Regular | `https://www.tcgplayer.com/product/545907` | Monkey.D.Luffy (109), OP07, SR |
+| Parallel | `https://www.tcgplayer.com/product/545908` | Monkey.D.Luffy (109) (Parallel), OP07, SR |
+| TR | `https://www.tcgplayer.com/product/564551` | Monkey.D.Luffy (TR), OP08: Two Legends, TR |
+
+**What changed in the app:**
+- **Where the link appears:** on each live result in manual search and Scan Card, and on the confirm page. It opens in a new tab, and screen readers hear "(opens in a new tab)".
+- **When it's left out:** demo cards and rows whose `tcgplayer_id` is missing or isn't a plain positive number. Those still show the placeholder and can still be confirmed.
+- **Other pages are unchanged:** card detail, listings and trades show no link.
+- **No migration:** only templates, CSS and a small helper in the new `catalog/links.py` changed.
+
+**Checks:** `check`, `makemigrations --check`, the tests (230, including 6 new ones), `ruff check` and `ruff format --check` all pass.
+
+**Docs:**
+- **LC-06** in `docs/research/live-provider-checks.md`, with the image comparison, hosting, terms, product-page check and your decision.
+- **PRD:** new story 92, the link's design, open decision 2 and the change log. I numbered it 92 so the plan's story references don't shift.
+- **Also updated:** the plan, the README (scope changes, known limitations and document links) and `HANDOFF.md`.
+- **New verification notes:** `docs/verification/post-v1-tcgplayer-link.md`. Its browser result is still blank.
+
+**Please try it in the browser.** Your `.env` is still in live mode, so each search uses one of the day's 100 TCG API requests.
+1. Restart the server, sign in with a non-demo account and search for **OP07-109**.
+2. Each result with a TCGplayer ID should show **View on TCGplayer ↗**, and the artwork area should still say "Image not shown".
+3. Open the regular, Parallel and TR links. Each should open that exact product in a new tab, with your results tab left as it was.
+4. Select the TR. The confirm page should show one link, for the TR only. Open it, come back and check that your grade and selection are unchanged.
+
+Tell me what you see and I'll record it in the verification notes. If it looks right, I'll ask for your go-ahead before staging, committing or pushing. `PROMPTS.md` also needs this session added before you `/clear`.
+
+**3. User:**
+
+> The TCGplayer links look good in my browser review. Record my overall approval in the verification notes and add this session to PROMPTS.md. Rerun the five checks, scan the staged changes for secrets, and commit and push if everything passes. Send me the commit hash.
+>
+> Keep the placeholders for now. Once a printing has a working thumbnail we’re allowed to display, keep View on TCGplayer only as a fallback for missing or broken images.
+
+### Summary
+
+- **Outcome:**
+  - **LC-06:**
+    - **Image URLs:** OP07-109's regular, Parallel and TR printings have distinct image URLs, taken from saved data with no TCG API request.
+    - **The pictures:** distinct artwork that matches each printing. Only the Parallel and TR images carry a SAMPLE watermark.
+    - **Hosting and permission:** TCGplayer hosts the images on CloudFront. No source (TCG API, TCGplayer or Bandai) grants permission to display or hotlink them.
+  - **The link:** live search results (manual and Scan Card) and the confirm page now have a **View on TCGplayer** link to `https://www.tcgplayer.com/product/<tcgplayer_id>`.
+    - It opens in a new tab with `rel="noopener noreferrer"`.
+    - It's left out for demo cards and for missing or malformed IDs.
+    - Placeholders stay. No migration was needed.
+    - The three Luffy IDs were confirmed to be the exact products through TCGplayer's product data.
+    - 230 tests, up from 224.
+  - **Docs:** LC-06, PRD story 92 and its decisions, the plan, the README, HANDOFF and new verification notes. The user approved the links in the browser.
+- **Deviations:**
+  - The user took recommendation 2, the link instead of thumbnails, and limited it to search results and the confirm page.
+  - The user added a rule for later: once thumbnails are allowed, the link stays only as a fallback for missing or broken images. It's recorded in the PRD and the plan, and nothing was built for it.
+- **Sideways:**
+  - **TCGplayer's terms couldn't be read directly:** the site renders with JavaScript and the help center returned 403. Their wording is known only from a search summary and is marked unverified.
+  - **The product pages couldn't be viewed:** they return the same JavaScript shell for every ID, and the Chrome extension wasn't connected. The IDs were confirmed through TCGplayer's undocumented product-details endpoint instead, and then by the user in the browser.
+  - **The Bandai card list** loaded only OP-18 cards, so OP07-109 wasn't checked against it.
+  - **Ruff** flagged one long test line and reformatted one decorator.
+  - **Wasted steps:** Claude loaded a page-publishing guide it didn't need, and one PRD edit missed its target text the first time.
+  - **Already uncommitted:** this commit also carries the LC-05 addendum to the Phase 12 entry below, which had been written last session but never committed.
+
+## 2026-12-07 — /implement Phase 12: demo data command, README and the full-app check, then the LC-05 live TCG API check
 
 ### Transcript
 
 - **User messages:** copied word for word. Messages 2 and 3 were pasted in. The others appear as typed.
 - **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "That failure is an error (`DoesNotExist`), not a failed assertion…" and "Now the README.").
 - **Left out:** tool calls, raw tool output, the `/implement` and `/tdd` skill text Claude read, and the report of the background page reader that re-read TCG API's terms pages. The session started after `/clear`.
-- **Not included:** Claude's report after the Phase 12 commit and push, and the live catalog and pricing check the user asked for in message 8, which comes after this entry is written. Both are in the conversation.
-- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. No live TCG API or Grok call was made before this entry. The demo password `demo-collector-pass` is published on purpose and protects demo data only. Tests use the test password `x` and made-up passwords only.
+- **Added after commit `ae74d82`:** at the user's request, Claude's reply 8 (the Phase 12 commit report and the live check setup) and messages and replies 9–11: the original HTTP 403, the diagnosis, the User-Agent fix, the user's successful browser retry, the read-only confirmation of printing 704647, and commit `ae74d82`. As with the other replies, the progress lines before them are left out.
+- **Not included:** the request to append this part ("Append the LC-05 live-check conversation to PROMPTS.md…") and Claude's reply to it, which came after it.
+- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. The TCG API key was read from `.env` only by scripts that redacted it, and only its length was reported. No Grok call was made. Local file paths are left out. The Cloudflare ray ID and TCG API's public support address are provider details, not credentials. The demo password `demo-collector-pass` is published on purpose and protects demo data only. Tests use the test password `x` and made-up passwords only.
 
 **1. User:**
 
@@ -415,6 +563,187 @@ REFLECTION.md stays yours to write.
 
 > The Phase 12 browser walkthrough passed. Finish the verification notes, rerun the five checks, and commit and push Phase 12. Then, as a separate check, configure my local .env for live catalog and pricing and restart the app. Check whether the TCG API key is present without printing it. If it’s missing, tell me which variable to fill in. Walk me through adding one real card by manual search and checking the exact printing, price if available, and absence of demo banners. Keep the artwork placeholder for this check.
 
+**Claude** (added after commit `ae74d82`):
+
+Phase 12 is committed and pushed, and the app is running again with the live TCG API catalog and pricing.
+
+**Phase 12:** commit **`dea5081`**, "Phase 12: demo data command, README and the full-app check", pushed to `main` (`a13a871..dea5081`). The working tree is clean.
+- **Checks:** all five passed just before the commit, with 216 tests.
+- **Commit contents:** 12 files, staged by name.
+  - **Code:** the `seed_demo` command, the `DemoAccount` model and its migration, and the tests.
+  - **Docs:** the README, PRD and plan; HANDOFF.md, which now says all 12 phases are complete; `docs/verification/phase-12.md` with your approval and the walkthrough results; and PROMPTS.md (last session's Phase 11 addendum plus the Phase 12 entry).
+- **Secret scan:** no keys, emails or local paths in the staged changes. `.env` and the databases stayed out.
+- **One thing to know about the verification notes:** they list each walkthrough step with its expected result, recorded as passed on the strength of your one-line approval.
+
+**Live check setup:**
+- **`.env` (git-ignored):** `CATALOG_PROVIDER=tcgapi` and `PRICING_PROVIDER=tcgapi`. `VISION_PROVIDER` isn't set, so scanning stays demo, and `DEBUG` stays on.
+- **`TCGAPI_KEY`:** present, not the placeholder. I only checked its length and didn't print it.
+- **The server:** a `runserver` was already running on port 8000. Django doesn't reload when `.env` changes, so I stopped it and started a new one in the background. It's answering at http://127.0.0.1:8000/, and Django confirms catalog `tcgapi`, pricing `tcgapi`, vision `demo`.
+
+## Live card walkthrough
+
+Each catalog search uses 1 of the Free plan's 100 requests a day, so search once or twice at most.
+
+1. **Sign in as your own non-demo account,** the one you signed up in the walkthrough, not `demo_ana`. That way the collection value line shows only the live card. It will also be the first real (non-demo) total checked in a browser.
+2. **Add a card → Search the catalog,** and enter one card number you physically own, for example `OP01-016`. Check:
+   - no setup message (one would mean the key isn't being read);
+   - every English printing with that number is listed, each with its full name and any suffix such as "(Parallel)", plus set, rarity and finish;
+   - each shows the **artwork placeholder**, not a live image;
+   - nothing says "Demo".
+3. **Pick the printing that matches your card.** On the confirm page, check the name, suffix and set against the physical card. Choose **Ungraded** and **Confirm**.
+4. **My Collection:**
+   - the poster shows the exact printing, "Ungraded", quantity 1, and either a price or "No price estimate available";
+   - with a price, the top line reads "Estimated collection value: $X based on 1 of 1 copies" with its date;
+   - there's no demo label or demo estimate line on this card.
+5. **Open the card's detail page:**
+   - **with a price:** "Pricing data via TCG API, as of <date>";
+   - **without one:** "No price estimate available";
+   - either way, no "Demo price" label.
+
+   The price was saved when you confirmed, so this page shouldn't make another request for 24 hours.
+
+**Tell me what you see:** the card number, the printing you chose, the price and its date, and any error. An authorization or quota error shows as a message on the page. Never paste the key. Since this is the first live TCG API check through the app, I can record it as LC-05 in `docs/research/live-provider-checks.md`, but only once you say so.
+
+**Afterwards:**
+- **Back to demo mode:** set both lines in `.env` back to `demo`, then restart the server. `seed_demo` refuses to run while they're set to `tcgapi`.
+- **The server I started** runs in the background from this session. You'd use Ctrl+C in your own terminal to stop a server you started yourself.
+
+**9. User:**
+
+> I searched for OP07-109 on a fresh non-demo account. The app showed “The catalog returned HTTP 403. Try again later.” This is the Monkey.D.Luffy (TR) printing we previously matched to ID 704647. Compare the app’s request with the successful LC-04 request, especially the endpoint, query parameters, and authentication header. Check any sanitized provider error details for the reason. Keep the API key out of chat and logs, and tell me what you find before changing code.
+
+**Claude:**
+
+I've found the cause and haven't changed any code. Cloudflare in front of TCG API is blocking the app's `User-Agent`; your key and the request itself are fine.
+
+**How the app's request compares with LC-04:**
+
+| | App (`TcgApiCatalogProvider`) | LC-01/LC-04 script |
+|---|---|---|
+| Endpoint | `GET https://api.tcgapi.dev/v1/search` | same |
+| Query | `q=OP07-109&game=one-piece-card-game&page=1` | same |
+| Authentication | `X-API-Key` header | same |
+| `Accept` | `application/json` | same |
+| **`User-Agent`** | **not set, so urllib sends `Python-urllib/3.x`** | **`card-tracker-live-check`** |
+
+The LC notes don't record the `User-Agent`. It turned up in the original script, which is still in an old scratchpad.
+
+**Confirmed with two diagnostic requests that differ only in `User-Agent`.** The key was read from `.env` and redacted from all output.
+
+- **A, sent exactly as the app sends it:** HTTP 403 from Cloudflare (`Server: cloudflare`, ray `a667e964ba4052e4`). The cleaned-up error body says:
+  - `"title":"Error 1010: Access denied"` and `"error_name":"browser_signature_banned"`;
+  - "The site owner has blocked access based on your browser's signature."
+  - `"retryable":false`, and "Do not retry. Your user-agent has been banned…"
+
+  Cloudflare blocked it before it reached TCG API, so it used no quota and the key wasn't the problem.
+- **B, the same request with the LC `User-Agent`:** HTTP 200, 11 rows, and ID 704647 (Monkey.D.Luffy (TR)) is there. This used 1 request: `X-RateLimit-Remaining: 99`, resetting at 2026-12-09 00:00 UTC.
+
+**Why the tests missed it:** they mock `urlopen` and only check how the response is read, never which headers are sent.
+
+**Also affected:** live pricing refreshes go through the same search client, so they would get the same 403. The Grok client doesn't set a `User-Agent` either, so it may hit the same wall on its first live call, though that hasn't been tested.
+
+**Proposed fix (waiting for your go-ahead):**
+1. **Set an explicit `User-Agent`** on the TCG API client and the Grok client, using a generic name such as `card-tracker/1.0` that carries nothing personal. Add tests that check the outgoing request's headers: the custom `User-Agent` is sent, and the key goes only in `X-API-Key`.
+2. **Optional: clearer messages for 401 and 403.** The search page currently adds "Try again later" to every error, which is wrong for a blocked or rejected request. A 401 or 403 could say the provider rejected the request and to check the setup, with a log line holding only the status and Cloudflare's error code, never the key or the body. A 429 keeps its current message.
+
+This would be a small fix after Phase 12, with its own commit and an entry in `docs/research/live-provider-checks.md` as LC-05. That entry would cover the 403 diagnosis, the 200 with ID 704647, and then your browser check of adding the card. Do you want both parts, or only part 1?
+
+**10. User** (pasted):
+
+> Go ahead with the TCG API fix and clearer 401/403 messages. Confirm that TCG API supports an explicit app-identifying User-Agent and use the supported format. If that’s unclear, ask the provider with the Cloudflare Ray ID. Leave Grok unchanged since we haven’t seen the same issue there.
+>
+> Test the outgoing headers for both catalog search and pricing. Keep the API key only in X-API-Key, and keep keys and raw response bodies out of logs. Preserve the existing 429 behavior.
+>
+> After the five checks pass, restart Django and let me retry OP07-109 in the browser. Record the 403 diagnosis and diagnostic 200 in LC-05. Mark the end-to-end check as passed only after I confirm that printing 704647 appears and saves correctly. Wait for my approval before committing or pushing.
+
+**Claude:**
+
+The User-Agent fix is in, all five checks pass (224 tests), and Django is running with it. Nothing is committed or pushed.
+
+**TCG API and User-Agent:** I couldn't fully confirm a supported format.
+- **Docs:** they say nothing about `User-Agent` or Cloudflare. That covers the introduction, authentication, quick start, errors and rate-limit pages, whose examples set only `X-API-Key`.
+- **Official SDKs:** the Python and JS SDKs send a `User-Agent` only when the caller supplies one, and set no format. So a custom one is supported, but no format is specified.
+- **What I used:** `card-tracker/1.0`, in the standard product/version form, with nothing personal in it.
+- **Asking the provider:** since the format is unclear, you asked to contact TCG API with the Ray ID. I can't send email for you, so the draft is at the end. The support address is hidden behind Cloudflare's email protection; it decodes to support@tcgapi.dev, but check the site's Support link before sending.
+
+**What changed:**
+- **Header:** the TCG API client now sends `User-Agent: card-tracker/1.0`. Live price refreshes use the same client. The key goes only in `X-API-Key`. Grok is unchanged.
+- **401 and 403:** these now raise a non-retryable `ProviderRejected`, and the page no longer says "Try again later":
+  - **401:** "TCG API rejected the API key (HTTP 401). Check TCGAPI_KEY in .env, then restart the server."
+  - **403:** "TCG API refused the request (HTTP 403, Cloudflare error 1010). Trying again won't help…"
+- **The log:** it keeps only the status, Cloudflare's error code and the ray ID, each checked against a strict pattern. It never keeps the key or the response body.
+- **Card detail:** a refused price refresh says why, keeps the last price and still waits 15 minutes.
+- **429:** unchanged.
+- **Tests:** 8 new ones.
+  - **Headers:** catalog search and pricing each send the `User-Agent`, and the key appears only in `X-API-Key`. With the `User-Agent` line removed, both tests fail.
+  - **Refusals:** the 403 and 401 messages, and the log content for normal and malformed error bodies.
+  - **Pages:** the search page's wording for 403 and 429, and the refused price refresh on card detail.
+- **Restart:** the old server is stopped and a new one is answering at http://127.0.0.1:8000/. The search for running servers found seven `runserver` processes for this project and stopped them all, so a server you had started yourself may have been among them.
+
+**LC-05** (in `docs/research/live-provider-checks.md`) records:
+- the request comparison;
+- the blocked request A (Cloudflare 1010, ray `a667e964ba4052e4`, no quota used);
+- the diagnostic request B (HTTP 200, 11 rows, `704647` in the response, 99 requests left);
+- the TCG API documentation findings and the fix.
+
+The end-to-end check is marked **pending** until you confirm it.
+
+## Retry OP07-109
+
+1. Signed in as your non-demo account, go to **Add a card → Search the catalog** and search `OP07-109`. This uses 1 request.
+2. Check that the list shows 11 printings, each with its full name and suffix, set, rarity and finish, and the artwork placeholder. Nothing should say "Demo".
+3. Pick the **Monkey.D.Luffy (TR)** row. On the confirm page, check the name, set, rarity and finish against your card. Choose **Ungraded** and **Confirm**.
+4. **On My Collection:** the poster shows the TR printing, Ungraded, quantity 1, and its price or "No price estimate available". If there's a price, the value line reads "based on 1 of 1 copies".
+5. **On card detail:** "Pricing data via TCG API, as of <date>", or "No price estimate available". No demo label.
+
+No page shows the provider ID. Once you've saved it, tell me, and I'll check in the database (read only) that the saved printing's ID is 704647. Then I'll mark LC-05's end-to-end check as passed and update the README's note about the TCG API client never having been checked live. After that I'll wait for your go-ahead to commit and push.
+
+**Draft for TCG API support (only if you choose to send it):**
+
+> Subject: API requests blocked by Cloudflare (Error 1010) — User-Agent guidance
+>
+> Hello, requests from my non-commercial app to `GET https://api.tcgapi.dev/v1/search` were blocked by Cloudflare with Error 1010 (browser_signature_banned) when sent with Python's default urllib User-Agent (Ray ID `a667e964ba4052e4`, 2026-12-08 01:14 UTC). The same request with a custom User-Agent succeeded. Is there a recommended User-Agent format for API clients, for example `appname/version`? Thank you.
+
+**11. User:**
+
+> The browser retry worked. Searching OP07-109 returned 11 printings, and I saved Monkey.D.Luffy (TR) from Two Legends as Ungraded, quantity 1. My Collection shows $117.40 via TCG API as of 2026-12-08, with no Demo badge. The artwork placeholder is expected.
+>
+> Verify the saved provider ID is 704647 with a read-only database check. If it matches, mark the end-to-end check passed in LC-05 and update the README. Then commit and push the verified fix. Keep live artwork as a separate follow-up.
+
+**Claude:**
+
+The fix is committed and pushed as **`ae74d82`** on `main` (`dea5081..ae74d82`), and the working tree is clean.
+
+**Database check (read only):** the card you saved matches printing 704647.
+
+| | Saved value |
+|---|---|
+| Printing | `provider_id` **704647**, tcgplayer 564551, "Monkey.D.Luffy (TR)", OP08: Two Legends, TR, Foil, not demo |
+| Your entry | non-demo account, Ungraded, quantity 1 |
+| Price | Ungraded $117.40, as of 2026-12-08, from TCG API, not demo |
+
+**Docs updated:**
+- **LC-05:** the end-to-end check is marked passed, with your browser results and the database check.
+  - **Requests used:** 2 counted today, the diagnostic and your search. Saving the card made no extra request.
+  - **ID stability:** 704647 is the same ID as on 2026-12-03. That covers one card only, so it partly answers the "IDs stay the same across days" question.
+  - **Live artwork:** noted as a separate follow-up.
+- **README:**
+  - the `tcgapi` provider section now explains the `User-Agent` and the 401/403 messages, and links LC-05;
+  - the known limitation that said the TCG API clients had never been checked live now describes this one end-to-end check.
+- **HANDOFF.md:** the LC-05 result, the unsent support question, live artwork as a follow-up, and a note that your `.env` is in live mode.
+
+**Commit:** all five checks passed first, with 224 tests. The 10 files were staged by name. Before committing, I scanned the staged diff:
+- the real key isn't in it; I checked by comparing against `.env` without printing the key;
+- no other key patterns, private keys, email addresses or local user paths;
+- `.env` and the databases stayed out.
+
+**Still open:**
+- **Your `.env` is still in live mode** (`CATALOG_PROVIDER` and `PRICING_PROVIDER` set to `tcgapi`). To go back to demo, set both to `demo` and restart the server. `seed_demo` refuses to run until you do.
+- **The server I started** is still running in the background from this session.
+- **The TCG API support question** about `User-Agent` format is drafted but not sent.
+- **PROMPTS.md:** the Phase 12 entry stops at your "walkthrough passed" message, so this live check isn't in the log yet. The log's own rule is that entries are added only when you ask with its log prompt, so say so whenever you want this part appended.
+- **REFLECTION.md** is yours to write.
+
 ### Summary
 
 - **Outcome:** Phase 12 is complete, and with it all 12 planned phases.
@@ -434,6 +763,21 @@ REFLECTION.md stays yours to write.
   - The first run of the refusal test was broken in three ways: the subtests weren't isolated, so each real run leaked into the next; an `IntegrityError` escaped as an error; and the test's own `make_variant` collided with a seeded printing. All three were mechanical fixes before the RED review.
   - The rollback test passed on its first run. Swapping the command's transaction for a no-op made it fail, which shows it exercises the transaction.
   - Ruff flagged a loop variable named `l`.
+
+**LC-05 addendum (after the Phase 12 commit `dea5081`):**
+
+- **Outcome:**
+  - **The 403:** the first live TCG API search through the app returned HTTP 403. Cloudflare blocks urllib's default `Python-urllib/3.x` User-Agent (error 1010); the LC scripts had worked because they set their own User-Agent.
+  - **The fix,** committed as `ae74d82`: the TCG API client sends `User-Agent: card-tracker/1.0`, and the key is sent only in `X-API-Key`. 401 and 403 now show a clear, non-retryable message. The log keeps only the status, Cloudflare's error code and the ray ID. 429 is unchanged. 224 tests.
+  - **End to end:** the user's browser retry found 11 printings and saved Monkey.D.Luffy (TR) at $117.40 from TCG API. A read-only database check confirmed `provider_id` 704647. LC-05 records it all.
+- **Deviations:**
+  - The user chose both parts of the proposed fix, and kept Grok unchanged against Claude's suggestion to change it too.
+  - The user asked for the User-Agent format to be confirmed with TCG API. The docs are silent and the official SDKs accept any caller-supplied value, so a standard product/version form was used and a support question was drafted but not sent.
+  - Live artwork was kept as a separate follow-up.
+- **Sideways:**
+  - The mocked tests never checked outgoing headers, so the 403 surfaced only in the browser. The LC notes hadn't recorded the User-Agent; it was found in the original LC script.
+  - Restarting the server stopped seven `runserver` processes for this project, more than the one Claude had started.
+  - A regex in the pre-commit secret scan had an escaping bug; that one check was rerun with `grep` and found nothing.
 
 ## 2026-12-07 — /implement Phase 11: sent, received and the exactly-once swap
 

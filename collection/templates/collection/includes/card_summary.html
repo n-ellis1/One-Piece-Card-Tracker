@@ -1,4 +1,5 @@
 {# One printing's catalog details. Never built from the finish alone (LC-01, LC-04a). #}
+{# show_tcgplayer_link: only search results and the confirm page turn it on (LC-06). #}
 <div class="card-summary">
   <div class="card-art">
     {% if card.display_image %}
@@ -15,5 +16,10 @@
     <dt>Rarity</dt><dd>{{ card.rarity|default:"Unknown" }}</dd>
     <dt>Finish</dt><dd>{{ card.finish|default:"Unknown" }}</dd>
   </dl>
+  {% if show_tcgplayer_link and card.tcgplayer_url %}
+    <p class="tcgplayer-link">
+      <a href="{{ card.tcgplayer_url }}" target="_blank" rel="noopener noreferrer">View on TCGplayer<span class="visually-hidden"> (opens in a new tab)</span><span aria-hidden="true"> ↗</span></a>
+    </p>
+  {% endif %}
   {% if card.is_demo %}<p class="demo-label">Demo card: sample data, not a real printing.</p>{% endif %}
 </div>

@@ -3,6 +3,7 @@ from django.db import models
 from collection.grades import COMPANY_CHOICES, UNGRADED
 
 from .images import display_image_url
+from .links import tcgplayer_product_url
 
 
 class CardVariant(models.Model):
@@ -42,6 +43,10 @@ class CardVariant(models.Model):
     @property
     def display_image(self):
         return display_image_url(self.is_demo, self.image_url)
+
+    @property
+    def tcgplayer_url(self):
+        return tcgplayer_product_url(self.is_demo, self.tcgplayer_id)
 
 
 class PriceEstimate(models.Model):

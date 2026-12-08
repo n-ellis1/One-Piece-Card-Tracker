@@ -131,7 +131,7 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md), and after the final phase, [View on TCGplayer link](docs/verification/post-v1-tcgplayer-link.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -141,6 +141,7 @@ Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.
 
 - `seed_demo` marks the accounts it creates and only ever changes those. A rerun keeps the walkthrough's progress; `--reset` rebuilds it. It runs only with `DEBUG` on and every provider set to `demo`.
 - Live catalog images stay as placeholders in this version (see below).
+- After the final phase: live search results and the confirm page have a **View on TCGplayer** link that opens the exact printing's product page in a new tab, so artwork can be compared there ([LC-06](docs/research/live-provider-checks.md)).
 
 ## Known limitations
 
@@ -148,7 +149,7 @@ Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.
 
 - **TCG API's Free plan is for non-commercial use only.** Its [pricing page](https://tcgapi.dev/pricing/) lists the Free plan as "Non-commercial use only" and says "Free, Hobby, and Starter plans are for personal and non-commercial use only." The [licensing page](https://tcgapi.dev/legal/licensing/) (updated 2026-12-02) counts a product as commercial when it "generates revenue in any form — directly (subscriptions, paid features) or indirectly (ads, sponsorships, driving sales for a store)". This app has none of those. The [terms](https://tcgapi.dev/legal/terms/) (updated 2026-11-10, §2) also require the account holder to be at least 18.
 - **TCG API data must be deleted within 30 days of cancelling.** The [licensing page](https://tcgapi.dev/legal/licensing/), under "When you cancel", says to "Stop serving provider-sourced records to your users, and delete cached raw records (prices, history, catalog rows sourced from us) within 30 days", and that a value saved on a user's own record "counts as a cached record and is deleted with the rest". The app keeps provider-sourced card details on its `CardVariant` rows, separate from collections and trade history, so they could be removed; collection entries and trades would then lose their card names. Demo data isn't affected.
-- **Live card images aren't shown.** The [licensing page](https://tcgapi.dev/legal/licensing/) says "we do not and cannot grant you rights to the artwork itself" and leaves displaying images to the developer to assess; none of TCG API's pages address hotlinking. Live catalog cards show a placeholder, and images are never stored. Demo cards use self-made mock images.
+- **Live card images aren't shown.** The [licensing page](https://tcgapi.dev/legal/licensing/) says "we do not and cannot grant you rights to the artwork itself" and leaves displaying images to the developer to assess; none of TCG API's pages address hotlinking. Live catalog cards show a placeholder, and images are never stored. Demo cards use self-made mock images. Bandai's site says its card images "may not be reproduced without permission", and TCGplayer's own terms couldn't be read directly in LC-06, so embedded thumbnails wait until display permission is confirmed. Live search results and the confirm page link to TCGplayer instead.
 
 ### The app
 
