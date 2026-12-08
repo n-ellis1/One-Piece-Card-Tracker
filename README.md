@@ -168,6 +168,7 @@ A unique constraint allows one entry per owner, printing and grade, so adding th
 - Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md), and after the final phase, [View on TCGplayer link](docs/verification/post-v1-tcgplayer-link.md) and [optional live thumbnails](docs/verification/post-v1-live-thumbnails.md), [the first live Grok scan](docs/verification/post-v1-live-grok-scan.md), [thumbnails on the trading pages](docs/verification/post-v1-trading-thumbnails.md) and [My Collection pagination](docs/verification/post-v1-collection-pagination.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
+- [Final project reflection](REFLECTION.md)
 
 ## Scope changes
 
