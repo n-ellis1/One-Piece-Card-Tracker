@@ -7,7 +7,7 @@
   <p class="lede">Check the printing and grade. Only <strong>Confirm</strong> adds it to your collection.</p>
 
   <section class="paper-panel confirm-panel">
-    {% include "collection/includes/card_summary.html" with show_tcgplayer_link=True %}
+    {% include "collection/includes/card_summary.html" with show_tcgplayer_link=True show_live_thumbnail=True %}
 
     <h2>Grade</h2>
     <form method="get" action="{% url 'collection:confirm' %}" class="grade-form">

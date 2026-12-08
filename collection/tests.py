@@ -6,6 +6,7 @@ import re
 import struct
 import time
 import urllib.error
+import urllib.parse
 import zlib
 from decimal import Decimal
 from unittest import mock
@@ -13,6 +14,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.template.loader import render_to_string
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -1321,7 +1323,12 @@ def tcgplayer_link(product_id):
     )
 
 
-@override_settings(CATALOG_PROVIDER="tcgapi", PRICING_PROVIDER="tcgapi", TCGAPI_KEY="test-key")
+@override_settings(
+    CATALOG_PROVIDER="tcgapi",
+    PRICING_PROVIDER="tcgapi",
+    TCGAPI_KEY="test-key",
+    LIVE_CARD_THUMBNAILS=False,
+)
 @mock.patch("catalog.providers.urllib.request.urlopen", side_effect=tcgapi_urlopen_with_missing_id)
 class TcgplayerLinkTests(TestCase):
     """LC-06: live results and the confirm page link to the exact TCGplayer product page."""
@@ -1369,6 +1376,274 @@ class DemoCardsHaveNoTcgplayerLinkTests(TestCase):
         for page in (results, confirm):
             self.assertNotContains(page, "View on TCGplayer")
             self.assertNotContains(page, "tcgplayer.com")
+
+
+def tcgplayer_image(product_id):
+    return f"https://product-images.tcgplayer.com/fit-in/400x400/{product_id}.jpg"
+
+
+# OP07-109 adds two rows the thumbnail must skip: no image URL, and a plain-http one.
+HTTP_IMAGE_ROW = {
+    **NO_TCGPLAYER_ID_ROW,
+    "id": 999002,
+    "tcgplayer_id": 999002,
+    "name": "Monkey.D.Luffy (Plain HTTP Image)",
+    "image_url": "http://product-images.tcgplayer.com/fit-in/400x400/999002.jpg",
+}
+NO_IMAGE_ROW = {
+    **NO_TCGPLAYER_ID_ROW,
+    "id": 999003,
+    "tcgplayer_id": 999003,
+    "name": "Monkey.D.Luffy (No Image)",
+    "image_url": None,
+}
+# A different card number, on an image host the app has never seen.
+ZORO_ROW = {
+    "id": 888001,
+    "tcgplayer_id": 888001,
+    "name": "Roronoa Zoro",
+    "number": "ST01-013",
+    "set_name": "Starter Deck 1: Straw Hat Crew",
+    "rarity": "SR",
+    "printing": "Normal",
+    "image_url": "https://tcgplayer-cdn.tcgplayer.com/product/888001_in_1000x1000.jpg",
+    "market_price": 1.25,
+    "market_price_as_of": "2026-12-03",
+}
+
+
+def tcgapi_urlopen_by_query(request, *args, **kwargs):
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["q"][0]
+    if query == "ST01-013":
+        return catalog_tests.fake_response({"data": [ZORO_ROW]})
+    payload = dict(catalog_tests.TCGAPI_RESPONSE)
+    payload["data"] = [*payload["data"], HTTP_IMAGE_ROW, NO_IMAGE_ROW]
+    return catalog_tests.fake_response(payload)
+
+
+@override_settings(
+    CATALOG_PROVIDER="tcgapi",
+    PRICING_PROVIDER="tcgapi",
+    TCGAPI_KEY="test-key",
+    LIVE_CARD_THUMBNAILS=True,
+)
+@mock.patch("catalog.providers.urllib.request.urlopen", side_effect=tcgapi_urlopen_by_query)
+class LiveThumbnailTests(TestCase):
+    """LC-07: with LIVE_CARD_THUMBNAILS on, each printing shows its own catalog image."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_user(username="robin", password="x"))
+
+    def thumbnails(self, page):
+        return re.findall(r'<img class="live-thumbnail" src="([^"]*)"', page.content.decode())
+
+    def test_each_live_result_shows_its_own_image_from_the_original_host(self, _):
+        page = self.client.get(reverse("collection:search"), {"q": "OP07-109"})
+
+        self.assertEqual(
+            self.thumbnails(page),
+            [tcgplayer_image("545907"), tcgplayer_image("545908"), tcgplayer_image("579983")],
+        )
+        self.assertContains(page, 'referrerpolicy="no-referrer"', count=3)
+        self.assertContains(page, "data-live-thumbnail", count=3)
+        self.assertContains(
+            page, 'alt="Catalog image of Monkey.D.Luffy (109) (Parallel), OP07-109"'
+        )
+        self.assertContains(page, "js/thumbnails.js")
+
+    def test_a_different_card_number_and_image_host_also_get_a_thumbnail(self, _):
+        page = self.client.get(reverse("collection:search"), {"q": "ST01-013"})
+
+        self.assertEqual(self.thumbnails(page), [ZORO_ROW["image_url"]])
+        self.assertContains(page, "Roronoa Zoro")
+
+    def test_a_shown_thumbnail_keeps_its_placeholder_and_link_hidden_as_the_fallback(self, _):
+        page = self.client.get(reverse("collection:search"), {"q": "ST01-013"})
+
+        self.assertContains(
+            page,
+            '<div class="card-placeholder thumbnail-fallback" role="img" '
+            'aria-label="Card image not shown" hidden>Image not shown</div>',
+            html=True,
+        )
+        self.assertContains(page, '<p class="tcgplayer-link thumbnail-fallback" hidden>')
+        self.assertContains(page, "https://www.tcgplayer.com/product/888001", count=1)
+
+    def test_missing_or_unusable_images_keep_the_visible_placeholder_and_link(self, _):
+        page = self.client.get(reverse("collection:search"), {"q": "OP07-109"})
+        html = page.content.decode()
+
+        self.assertNotIn("http://product-images", html)
+        for product_id in ("999002", "999003"):
+            self.assertContains(page, tcgplayer_link(product_id), count=1, html=True)
+        # Three hidden fallbacks behind the thumbnails, plus two visible placeholders.
+        self.assertContains(page, "Image not shown", count=5)
+        self.assertContains(
+            page, 'aria-label="Card image not shown">Image not shown</div>', count=2
+        )
+        self.assertContains(page, '<p class="tcgplayer-link">', count=2)
+
+    def test_the_confirm_page_shows_only_the_selected_printings_image(self, _):
+        token = select_token(self.client, "OP07-109", "Monkey.D.Luffy (109) (Parallel)")
+
+        page = self.client.get(reverse("collection:confirm"), {"t": token, "q": "OP07-109"})
+
+        self.assertEqual(self.thumbnails(page), [tcgplayer_image("545908")])
+        self.assertContains(page, "https://www.tcgplayer.com/product/545908", count=1)
+        self.assertContains(page, '<p class="tcgplayer-link thumbnail-fallback" hidden>')
+
+    def test_the_confirm_page_for_another_card_number_uses_that_printings_image(self, _):
+        token = select_token(self.client, "ST01-013", "Roronoa Zoro")
+
+        page = self.client.get(reverse("collection:confirm"), {"t": token, "q": "ST01-013"})
+
+        self.assertEqual(self.thumbnails(page), [ZORO_ROW["image_url"]])
+
+    def test_a_printing_without_an_image_confirms_with_its_placeholder_and_link(self, _):
+        token = select_token(self.client, "OP07-109", "Monkey.D.Luffy (No Image)")
+
+        page = self.client.get(reverse("collection:confirm"), {"t": token, "q": "OP07-109"})
+
+        self.assertEqual(self.thumbnails(page), [])
+        self.assertContains(page, "Image not shown")
+        self.assertContains(page, tcgplayer_link("999003"), count=1, html=True)
+
+    def test_no_image_is_downloaded_or_stored(self, urlopen):
+        token = select_token(self.client, "ST01-013", "Roronoa Zoro")
+        self.client.get(reverse("collection:confirm"), {"t": token, "q": "ST01-013"})
+        self.client.post(
+            reverse("collection:confirm"),
+            {"t": token, "q": "ST01-013", "grading_company": UNGRADED, "grade": ""},
+        )
+
+        # The server only ever called the catalog search; the browser loads the image.
+        for call in urlopen.call_args_list:
+            self.assertTrue(call.args[0].full_url.startswith("https://api.tcgapi.dev/"))
+        variant = CardVariant.objects.get(provider_id="888001")
+        self.assertEqual(variant.image_url, ZORO_ROW["image_url"])
+
+
+def live_thumbnails(page):
+    return re.findall(r'<img class="live-thumbnail" src="([^"]*)"', page.content.decode())
+
+
+HIDDEN_LINK = 'class="tcgplayer-link poster-tcgplayer thumbnail-fallback" hidden>'
+VISIBLE_POSTER_LINK = '<p class="tcgplayer-link poster-tcgplayer">'
+
+
+@override_settings(CATALOG_PROVIDER="demo", PRICING_PROVIDER="demo")
+class SavedCardThumbnailTests(TestCase):
+    """LC-07: My Collection and card detail use the saved image URL of the exact printing.
+
+    The entries are created directly, like cards saved before thumbnails existed,
+    and demo pricing keeps the detail page from calling a provider.
+    """
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="chopper", password="x")
+        self.client.force_login(self.owner)
+        self.tr = self.entry(
+            provider_id="704647",
+            tcgplayer_id="564551",
+            name="Monkey.D.Luffy (TR)",
+            image_url=tcgplayer_image("564551"),
+        )
+        # An older entry saved without an image URL.
+        self.old = self.entry(
+            provider_id="703552", tcgplayer_id="545907", name="Monkey.D.Luffy (109)", image_url=""
+        )
+
+    def entry(self, **fields):
+        variant = make_variant(provider="tcgapi", number="OP07-109", is_demo=False, **fields)
+        return CollectionEntry.objects.create(owner=self.owner, variant=variant, quantity=1)
+
+    def detail(self, entry):
+        return self.client.get(reverse("collection:detail", args=[entry.pk]))
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_my_collection_shows_the_saved_image_of_each_exact_printing(self):
+        page = self.client.get(reverse("collection:index"))
+
+        self.assertEqual(live_thumbnails(page), [tcgplayer_image("564551")])
+        self.assertContains(page, 'alt="Catalog image of Monkey.D.Luffy (TR), OP07-109"')
+        self.assertContains(page, 'referrerpolicy="no-referrer"', count=1)
+        self.assertContains(page, "data-thumbnail-scope", count=2)
+        # The TR's placeholder and link are in the page, hidden, as its fallback.
+        self.assertContains(
+            page, 'class="poster-placeholder thumbnail-fallback" role="img"', count=1
+        )
+        self.assertContains(page, HIDDEN_LINK, count=1)
+        self.assertContains(page, "https://www.tcgplayer.com/product/564551", count=1)
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_an_older_entry_without_an_image_url_keeps_the_placeholder_and_link(self):
+        page = self.client.get(reverse("collection:index"))
+
+        self.assertContains(
+            page,
+            '<div class="poster-placeholder" role="img" aria-label="Card image not shown">'
+            "Image not shown</div>",
+            count=1,
+            html=True,
+        )
+        self.assertContains(page, VISIBLE_POSTER_LINK, count=1)
+        self.assertContains(page, "https://www.tcgplayer.com/product/545907", count=1)
+        self.assertContains(
+            page,
+            'View on TCGplayer<span class="visually-hidden"> for '
+            "Monkey.D.Luffy (109) (opens in a new tab)</span>",
+        )
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_card_detail_shows_the_saved_image_with_its_hidden_fallback(self):
+        page = self.detail(self.tr)
+
+        self.assertEqual(live_thumbnails(page), [tcgplayer_image("564551")])
+        self.assertContains(page, '<p class="tcgplayer-link thumbnail-fallback" hidden>')
+        self.assertContains(page, "https://www.tcgplayer.com/product/564551", count=1)
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_card_detail_for_an_older_entry_shows_the_placeholder_and_link(self):
+        page = self.detail(self.old)
+
+        self.assertEqual(live_thumbnails(page), [])
+        self.assertContains(page, "Image not shown")
+        self.assertContains(page, tcgplayer_link("545907"), count=1, html=True)
+        self.assertContains(page, '<p class="tcgplayer-link">')
+
+    @override_settings(LIVE_CARD_THUMBNAILS=False)
+    def test_with_thumbnails_off_both_pages_show_placeholders_and_visible_links(self):
+        collection = self.client.get(reverse("collection:index"))
+        self.assertEqual(live_thumbnails(collection), [])
+        self.assertNotContains(collection, tcgplayer_image("564551"))
+        self.assertContains(collection, "Image not shown", count=2)
+        self.assertContains(collection, VISIBLE_POSTER_LINK, count=2)
+        self.assertNotContains(collection, 'thumbnail-fallback" ')  # no hidden fallbacks
+
+        for entry, product_id in ((self.tr, "564551"), (self.old, "545907")):
+            page = self.detail(entry)
+            self.assertEqual(live_thumbnails(page), [])
+            self.assertContains(page, "Image not shown")
+            self.assertContains(page, tcgplayer_link(product_id), count=1, html=True)
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_listings_and_trades_keep_the_placeholder(self):
+        # Those pages include the card summary without the thumbnail or link flags.
+        html = render_to_string("collection/includes/card_summary.html", {"card": self.tr.variant})
+
+        self.assertNotIn("live-thumbnail", html)
+        self.assertNotIn("tcgplayer.com", html)
+        self.assertIn("Image not shown", html)
+
+
+@override_settings(LIVE_CARD_THUMBNAILS=True, CATALOG_PROVIDER="demo")
+class DemoCardsKeepTheirMockImagesTests(TestCase):
+    def test_demo_cards_show_their_mock_image_and_no_live_thumbnail(self):
+        self.client.force_login(User.objects.create_user(username="brook", password="x"))
+        results = self.client.get(reverse("collection:search"), {"q": "OP99-001"})
+
+        self.assertContains(results, "Mock image of Captain Redbeard")
+        self.assertNotContains(results, 'class="live-thumbnail"')
 
 
 @override_settings(CATALOG_PROVIDER="tcgapi", PRICING_PROVIDER="tcgapi", TCGAPI_KEY="test-key")

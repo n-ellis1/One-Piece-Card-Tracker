@@ -215,6 +215,10 @@ a.btn { text-decoration: none; display: inline-block; }
 .card-facts dd { margin: 0; }
 .card-facts .card-name { grid-column: 1 / -1; font-size: 1.15rem; font-weight: bold; }
 .tcgplayer-link { flex-basis: 100%; margin: 0; }
+/* Live thumbnails (LC-07): the whole image, never cropped, so any watermark stays visible. */
+.card-art img.live-thumbnail { width: 125px; height: 175px; object-fit: contain; background: var(--tan-light); }
+/* The fallback stays hidden until thumbnails.js reveals it (.card-placeholder sets display: flex). */
+.thumbnail-fallback[hidden] { display: none; }
 .demo-label {
   flex-basis: 100%; margin: 0; font-size: .9rem; font-weight: bold;
   color: var(--red-dark); border: 2px solid var(--red-dark); padding: 2px 8px; width: fit-content;
@@ -323,6 +327,9 @@ a.btn { text-decoration: none; display: inline-block; }
 }
 .poster-art { margin: 10px 0; }
 .poster-art img { display: block; border-radius: 4px; }
+/* Live thumbnails (LC-07): the whole image, never cropped, so any watermark stays visible. */
+.poster-art img.live-thumbnail { width: 100px; height: 140px; object-fit: contain; background: var(--tan-light); }
+.poster-tcgplayer { font-size: .9rem; margin-top: 4px; }
 .poster-placeholder {
   width: 100px; height: 140px; display: grid; place-items: center; padding: 6px;
   border: 2px dashed var(--tan-dark); background: var(--tan-light); color: var(--ink); font-size: .85rem;

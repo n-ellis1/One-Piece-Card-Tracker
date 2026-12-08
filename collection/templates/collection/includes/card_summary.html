@@ -1,9 +1,16 @@
 {# One printing's catalog details. Never built from the finish alone (LC-01, LC-04a). #}
-{# show_tcgplayer_link: only search results and the confirm page turn it on (LC-06). #}
-<div class="card-summary">
+{# show_tcgplayer_link and show_live_thumbnail: search results, the confirm page and card detail turn them on (LC-06, LC-07). #}
+{# Listings, offers and trades don't. #}
+{# A live thumbnail appears only with LIVE_CARD_THUMBNAILS on. It loads from the original host, uncropped, #}
+{# and the placeholder and View on TCGplayer link stay in the page as its fallback (static/js/thumbnails.js). #}
+{% with thumbnail=card.live_thumbnail %}
+<div class="card-summary" data-thumbnail-scope>
   <div class="card-art">
     {% if card.display_image %}
       <img src="{{ card.display_image }}" alt="Mock image of {{ card.name }}" width="125" height="175">
+    {% elif show_live_thumbnail and thumbnail %}
+      <img class="live-thumbnail" src="{{ thumbnail }}" alt="Catalog image of {{ card.name }}, {{ card.number }}" width="125" height="175" referrerpolicy="no-referrer" data-live-thumbnail>
+      <div class="card-placeholder thumbnail-fallback" role="img" aria-label="Card image not shown" hidden>Image not shown</div>
     {% else %}
       <div class="card-placeholder" role="img" aria-label="Card image not shown">Image not shown</div>
     {% endif %}
@@ -17,9 +24,14 @@
     <dt>Finish</dt><dd>{{ card.finish|default:"Unknown" }}</dd>
   </dl>
   {% if show_tcgplayer_link and card.tcgplayer_url %}
-    <p class="tcgplayer-link">
+    {% if show_live_thumbnail and thumbnail %}
+      <p class="tcgplayer-link thumbnail-fallback" hidden>
+    {% else %}
+      <p class="tcgplayer-link">
+    {% endif %}
       <a href="{{ card.tcgplayer_url }}" target="_blank" rel="noopener noreferrer">View on TCGplayer<span class="visually-hidden"> (opens in a new tab)</span><span aria-hidden="true"> ↗</span></a>
     </p>
   {% endif %}
   {% if card.is_demo %}<p class="demo-label">Demo card: sample data, not a real printing.</p>{% endif %}
 </div>
+{% endwith %}

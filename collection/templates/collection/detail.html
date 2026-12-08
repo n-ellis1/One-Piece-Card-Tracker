@@ -7,7 +7,7 @@
   <h1>{{ entry.variant.name }}</h1>
 
   <section class="paper-panel entry">
-    {% include "collection/includes/card_summary.html" with card=entry.variant %}
+    {% include "collection/includes/card_summary.html" with card=entry.variant show_tcgplayer_link=True show_live_thumbnail=True %}
     <p class="entry-grade"><strong>Grade:</strong> {{ entry.grade_label }}</p>
     <p class="entry-quantity"><strong>Quantity:</strong> {{ entry.quantity }}</p>
     <p class="entry-availability"><strong>Reserved in trades:</strong> {{ entry.reserved }} · <strong>Available:</strong> {{ entry.free }}</p>

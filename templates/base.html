@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}One Piece Card Tracker{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/site.css' %}">
+  <script src="{% static 'js/thumbnails.js' %}"></script>
+  {# Without JavaScript a failed thumbnail can't be swapped, so keep the TCGplayer link visible. #}
+  <noscript><style>.tcgplayer-link.thumbnail-fallback[hidden] { display: block; }</style></noscript>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>

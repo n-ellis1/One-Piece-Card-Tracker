@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 from django.conf import settings
 
 from . import demo_catalog
-from .images import display_image_url
+from .images import display_image_url, live_thumbnail_url
 from .links import tcgplayer_product_url
 
 DEMO = "demo"
@@ -93,6 +93,11 @@ class CatalogCard:
     @property
     def display_image(self):
         return display_image_url(self.is_demo, self.image_url)
+
+    @property
+    def live_thumbnail(self):
+        """This printing's own catalog image, when LIVE_CARD_THUMBNAILS is on."""
+        return live_thumbnail_url(self.is_demo, self.image_url)
 
     @property
     def tcgplayer_url(self):

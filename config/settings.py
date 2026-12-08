@@ -159,3 +159,9 @@ TCGAPI_KEY = os.environ.get("TCGAPI_KEY", "").strip()
 PRICING_PROVIDER = os.environ.get("PRICING_PROVIDER", "demo").strip().lower()
 VISION_PROVIDER = os.environ.get("VISION_PROVIDER", "demo").strip().lower()
 XAI_API_KEY = os.environ.get("XAI_API_KEY", "").strip()
+
+# Optional live thumbnails (LC-07), off by default. When on, live search results
+# and the confirm page load each printing's own image straight from the catalog's
+# image host. Nothing is downloaded or stored. Display permission is unconfirmed
+# (LC-06), so turn it on only for local review.
+LIVE_CARD_THUMBNAILS = env_bool("LIVE_CARD_THUMBNAILS", False)

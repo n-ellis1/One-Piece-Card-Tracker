@@ -2,15 +2,20 @@ import base64
 import datetime
 import io
 import json
+import os
 import urllib.error
 from decimal import Decimal
 from unittest import mock
 
+from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from config.settings import env_bool
+
 from . import demo_scans
+from .images import live_thumbnail_url
 from .links import tcgplayer_product_url
 from .models import CardVariant
 from .pricing import (
@@ -107,6 +112,59 @@ class TcgplayerProductUrlTests(SimpleTestCase):
         for bad in [None, "", *malformed]:
             with self.subTest(tcgplayer_id=bad):
                 self.assertIsNone(tcgplayer_product_url(False, bad))
+
+
+TR_IMAGE = "https://product-images.tcgplayer.com/fit-in/400x400/564551.jpg"
+
+
+class LiveThumbnailUrlTests(SimpleTestCase):
+    """LC-07: a live printing's own image URL, only with LIVE_CARD_THUMBNAILS on."""
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_any_https_image_url_is_used_unchanged_when_thumbnails_are_on(self):
+        self.assertEqual(live_thumbnail_url(False, TR_IMAGE), TR_IMAGE)
+        # A host other than today's, such as the one in TCG API's docs, still works.
+        other = "https://tcgplayer-cdn.tcgplayer.com/product/999999_in_1000x1000.jpg?v=2"
+        self.assertEqual(live_thumbnail_url(False, other), other)
+
+    @override_settings(LIVE_CARD_THUMBNAILS=False)
+    def test_thumbnails_off_gives_no_url(self):
+        self.assertIsNone(live_thumbnail_url(False, TR_IMAGE))
+
+    def test_a_missing_setting_means_thumbnails_are_off(self):
+        with self.settings():
+            del django_settings.LIVE_CARD_THUMBNAILS
+            self.assertIsNone(live_thumbnail_url(False, TR_IMAGE))
+
+    def test_the_setting_is_off_unless_the_environment_turns_it_on(self):
+        with mock.patch.dict(os.environ, clear=True):
+            self.assertFalse(env_bool("LIVE_CARD_THUMBNAILS", False))
+        with mock.patch.dict(os.environ, {"LIVE_CARD_THUMBNAILS": "True"}):
+            self.assertTrue(env_bool("LIVE_CARD_THUMBNAILS", False))
+
+    @override_settings(LIVE_CARD_THUMBNAILS=True)
+    def test_demo_cards_and_unusable_urls_get_no_thumbnail(self):
+        self.assertIsNone(live_thumbnail_url(True, TR_IMAGE))
+        unusable = [
+            None,
+            "",
+            "564551.jpg",
+            "//product-images.tcgplayer.com/564551.jpg",
+            "http://product-images.tcgplayer.com/564551.jpg",
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "https://",
+            "https://user:pass@example.com/a.jpg",
+            "https://example.com:notaport/a.jpg",
+            " https://example.com/a.jpg",
+            "https://example.com/a b.jpg",
+            "https://example.com/a.jpg\n",
+            "https://example.com/" + "a" * 500,
+            123,
+        ]
+        for bad in unusable:
+            with self.subTest(image_url=bad):
+                self.assertIsNone(live_thumbnail_url(False, bad))
 
 
 @mock.patch("catalog.providers.urllib.request.urlopen")

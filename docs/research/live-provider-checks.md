@@ -523,6 +523,27 @@ The three images are different artwork and agree with each row's name and rarity
 
 ---
 
+## LC-07: optional live thumbnails across card numbers
+
+- **Date:** 2026-12-08 local.
+- **Question:** with `LIVE_CARD_THUMBNAILS` on, does every printing a TCG API search returns get its own working thumbnail on the search results and confirm pages, for a card number that was never tested before as well as OP07-109?
+- **Why:** the user asked for an opt-in thumbnail mode, off by default, for grading (PRD story 93). Display permission is still unconfirmed (LC-06), which is why it is off by default.
+- **Method:** a script run through `manage.py shell` signed in a throwaway collector inside a database transaction, turned the setting on for the run only, and requested the real search page for each number and the confirm page for OP07-109's TR. It read the `<img>` tags from the HTML and fetched each image URL into memory to check its status and type, then discarded it. The transaction was rolled back, and the throwaway account was confirmed gone afterwards. No image was written to disk.
+- **TCG API requests used: 3.** The first run read the page context outside the test runner, where Django doesn't record it, so it saw no results; it was rerun after calling `setup_test_environment()`. The key was never printed.
+
+### Results
+
+| Search | Printings | Thumbnails on the page | Image URLs |
+|---|---|---|---|
+| OP07-109 | 11 | 11, one per printing, all different | all HTTP 200, `image/jpeg`, 39–50 KB, no redirect |
+| OP01-120 (Shanks, not tested before) | 7 | 7, one per printing, all different | all HTTP 200, `image/jpeg`, 34–41 KB, no redirect |
+
+- **Each image is the printing's own:** every URL is `product-images.tcgplayer.com/fit-in/400x400/<tcgplayer_id>.jpg` for that row's `tcgplayer_id`, for example 564551 for Monkey.D.Luffy (TR) and 454665 for Shanks (Parallel).
+- **Confirm page:** selecting Monkey.D.Luffy (TR) (ID 704647) showed exactly one thumbnail, `…/564551.jpg`, with the alt text "Catalog image of Monkey.D.Luffy (TR), OP07-109".
+- **Not checked here:** what the pictures look like on screen, and the fallback when an image fails to load. Both need a browser; see [the verification notes](../verification/post-v1-live-thumbnails.md).
+
+---
+
 ## Still to do for §9.1
 
 - **Japanese coverage (out of scope for the first version):** whether TCG API covers Japanese printings more broadly is unverified. Revisit only if the scope changes.

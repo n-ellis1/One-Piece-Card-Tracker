@@ -12,11 +12,17 @@ seed, so a poster keeps its wear wherever it lands in the grid.
     {% if entry.wear.curl %}<div class="curl curl-{{ entry.wear.curl }}"><div class="flap"></div></div>{% endif %}
   </div>
 
-  <article class="poster" aria-labelledby="entry-name-{{ entry.pk }}">
+  {# With LIVE_CARD_THUMBNAILS on, a live card shows its saved image; its placeholder and #}
+  {# View on TCGplayer link stay hidden as the fallback (static/js/thumbnails.js, LC-07). #}
+  {% with thumbnail=entry.variant.live_thumbnail %}
+  <article class="poster" aria-labelledby="entry-name-{{ entry.pk }}" data-thumbnail-scope>
     <p class="poster-wanted" aria-hidden="true">Wanted</p>
     <div class="poster-art">
       {% if entry.variant.display_image %}
         <img src="{{ entry.variant.display_image }}" alt="Mock image of {{ entry.variant.name }}" width="100" height="140">
+      {% elif thumbnail %}
+        <img class="live-thumbnail" src="{{ thumbnail }}" alt="Catalog image of {{ entry.variant.name }}, {{ entry.variant.number }}" width="100" height="140" referrerpolicy="no-referrer" data-live-thumbnail>
+        <div class="poster-placeholder thumbnail-fallback" role="img" aria-label="Card image not shown" hidden>Image not shown</div>
       {% else %}
         <div class="poster-placeholder" role="img" aria-label="Card image not shown">Image not shown</div>
       {% endif %}
@@ -24,6 +30,15 @@ seed, so a poster keeps its wear wherever it lands in the grid.
     <h2 id="entry-name-{{ entry.pk }}" class="card-name">{{ entry.variant.name }}</h2>
     <p class="poster-number">{{ entry.variant.number }}</p>
     <p class="poster-printing">{{ entry.variant.set_name|default:"Unknown set" }} · {{ entry.variant.rarity|default:"Unknown rarity" }} · {{ entry.variant.finish|default:"Unknown finish" }}</p>
+    {% if entry.variant.tcgplayer_url %}
+      {% if thumbnail %}
+        <p class="tcgplayer-link poster-tcgplayer thumbnail-fallback" hidden>
+      {% else %}
+        <p class="tcgplayer-link poster-tcgplayer">
+      {% endif %}
+        <a href="{{ entry.variant.tcgplayer_url }}" target="_blank" rel="noopener noreferrer">View on TCGplayer<span class="visually-hidden"> for {{ entry.variant.name }} (opens in a new tab)</span><span aria-hidden="true"> ↗</span></a>
+      </p>
+    {% endif %}
     <p class="poster-grade">Grade: {{ entry.grade_label }}</p>
     <p class="poster-quantity">Quantity: {{ entry.quantity }}</p>
     <p class="poster-badges">
@@ -45,4 +60,5 @@ seed, so a poster keeps its wear wherever it lands in the grid.
       </form>
     </div>
   </article>
+  {% endwith %}
 </li>

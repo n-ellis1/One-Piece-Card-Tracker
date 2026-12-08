@@ -28,6 +28,127 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-08 — LC-07: optional live thumbnails, extended to My Collection and card details
+
+### Transcript
+
+- **User messages:** copied word for word, as typed. The session started after `/clear`. Message 1 was pasted into the prompt.
+- **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "Quick status: I've read the handoff…" and "That README section landed between the pricing bullets…").
+- **Left out:** tool calls and raw tool output, including the two scratch scripts Claude ran (the LC-07 live check and the render of the user's saved Luffy).
+- **Not included:** Claude's reply to message 3 (the commit report), which comes after this entry is written. It is appended below the summary once the commit is pushed.
+- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. The TCG API key was never printed. No local paths appear below.
+
+**1. User:**
+
+> Add an optional thumbnail mode, off by default. When I enable it in my local .env, show artwork for any card printing with a usable image URL from TCG API, including cards I haven’t tested yet. Use the exact printing’s image on the search results and confirmation pages.
+>
+> Load images directly from the original host, preserve watermarks, and keep image files out of Git. Keep the placeholder and View on TCGplayer link when thumbnails are disabled or an image is missing or fails to load.
+>
+> Test with OP07-109 and a different card number to confirm it works across searches. Tell me how to turn thumbnails on for grading and off afterward. Run the five project checks and let me review before committing or pushing. Keep live Grok scanning as a separate test.
+
+**Claude:**
+
+Thumbnail mode is built and **off by default**. All five checks pass (245 tests, up from 230), and the live check worked for OP07-109 and a second card number. Nothing is staged, committed or pushed.
+
+**Turning thumbnails on for grading, and off afterwards**
+
+1. Stop the server (Ctrl+C).
+2. In `.env`, add or change the line `LIVE_CARD_THUMBNAILS=True`.
+3. Start the server again: `uv run python manage.py runserver`.
+
+To turn them off, set `LIVE_CARD_THUMBNAILS=False` (or delete the line) and restart. The change only takes effect after a restart. `.env.example` ships with `False`.
+
+**How it works**
+- **Which cards:** any live printing whose TCG API image URL is a plain `https` link gets its own image. There's no list of tested cards. Any image host is accepted, because TCG API's docs show a different TCGplayer hostname from the one it returns today.
+- **Where:** only on search results (manual search and Scan Card) and the confirm page. My Collection, card detail, listings, trades and demo cards don't change.
+- **Loading:** the browser loads the original URL straight from TCGplayer's servers and shows the whole image, uncropped, so the "SAMPLE" watermarks stay. The app never downloads or stores an image, and `git status` shows no image files.
+- **Fallback:** with thumbnails off, or when a printing has no usable image URL, you get the placeholder and the View on TCGplayer link as before. When a thumbnail is shown, the link is hidden, which follows your 2026-12-07 rule that it's only a fallback. If an image fails to load, a small script (`static/js/thumbnails.js`) swaps the placeholder and link back in.
+
+**Live check (3 TCG API requests)**
+
+| Search | Printings | Result |
+|---|---|---|
+| OP07-109 | 11 | Each printing showed its own image, and every URL returned HTTP 200 as a JPEG |
+| OP01-120 (Shanks, not tested before) | 7 | Same |
+
+Selecting Monkey.D.Luffy (TR) showed only the TR's image on the confirm page. The check ran with a temporary account that was rolled back, so nothing was saved. My first script run didn't read the page results correctly, which cost one extra request.
+
+I haven't seen how the images look on screen or tested the failed-load fallback, because both need a browser.
+
+**Please try it in the browser**
+1. Turn thumbnails on (steps above) and search **OP07-109**. Check that the artwork is uncropped and that the Parallel and TR show their watermark.
+2. Select the **TR**. The confirm page should show only its image.
+3. Search **OP01-120**.
+4. **Failed-image test:** press F12 and open the Network tab. Right-click a `product-images.tcgplayer.com` request, choose **Block request domain** and reload. Every card should show "Image not shown" and **View on TCGplayer ↗**. Remove the block afterwards.
+5. Turn thumbnails off, restart and search again. You should see only placeholders and links.
+
+The display permission question from LC-06 is still open, so I recorded this as local-only in the docs. I updated the PRD (new story 93, its design decisions and the change log), the plan, the README (with the on/off steps), and HANDOFF. I also added the live check as LC-07 and wrote new verification notes in `docs/verification/post-v1-live-thumbnails.md`, where your browser result is still blank.
+
+Live Grok scanning wasn't touched and stays a separate test. One of my tool calls went to the wrong tool by mistake and failed without changing anything.
+
+When you've tried it, tell me what you see and I'll record it and ask before staging. `PROMPTS.md` still has last session's uncommitted addition, and this session needs adding to it before you `/clear`.
+
+**2. User:**
+
+> The live artwork shows correctly in search, but my saved Monkey.D.Luffy (TR) still says “Image not shown” on its Wanted poster. Extend LIVE_CARD_THUMBNAILS to My Collection and View card details. Use the saved image URL for the exact printing, including cards already in my collection. If an older entry has no image URL, show the existing fallback. Keep the artwork uncropped and the watermark visible, and show View on TCGplayer when thumbnails are off or an image is missing or broken.
+>
+> Run the five checks and let me verify my existing Luffy card in both modes before committing or pushing.
+
+**Claude:**
+
+Thumbnails now show on My Collection and View card details too, and all five checks pass (250 tests). Nothing is staged, committed or pushed, and no image files are in the working tree.
+
+**Your Luffy (TR) in both modes**
+
+Your saved card already stores its image URL (`…/fit-in/400x400/564551.jpg`), so it needed no data change. I rendered your real My Collection and the card's detail page from the local database. This ran in a rolled-back transaction with demo pricing, so there was no TCG API call and nothing was changed.
+
+| Mode | Wanted poster | Card details |
+|---|---|---|
+| Thumbnails on | TR image; placeholder and link hidden | TR image; link hidden |
+| Thumbnails off | placeholder and visible View on TCGplayer link | placeholder and visible link |
+
+**What changed**
+- **Image source:** saved cards use the image URL stored with their exact printing, so cards already in your collection get artwork with no migration or refresh. A card saved without an image URL keeps the placeholder and link.
+- **Display:** the artwork shows uncropped, so the watermark stays visible.
+- **View on TCGplayer link:** the posters and the detail page now have it. It's visible when thumbnails are off or the image is missing, and the page swaps it in if the image fails to load. On a poster, screen readers hear which card it's for.
+- **Unchanged:** listings, offers and trades still show the placeholder and no link.
+- **Tests:** a new test class covers saved cards. It replaces the earlier test that expected no thumbnail on these pages. One new assertion was too broad and failed at first, and I narrowed it.
+- **Docs:** I recorded your observation and the redirect as the post-review change in the PRD change log and the verification notes. I also updated story 93, the README, the plan and HANDOFF.
+
+**Please check your Luffy**
+
+**Thumbnails on:** set `LIVE_CARD_THUMBNAILS=True` in `.env` and restart the server.
+1. Open **My Collection**. The TR poster should show the uncropped artwork with its "SAMPLE" watermark.
+2. Open **View card details**. You should see the same image, with no link.
+3. Optional: block `product-images.tcgplayer.com` in DevTools (Network tab), reload both pages, and check that each shows "Image not shown" plus **View on TCGplayer ↗**.
+
+**Thumbnails off:** set `LIVE_CARD_THUMBNAILS=False` and restart. Both pages should show the placeholder and a visible link that opens product 564551 in a new tab.
+
+Because your `.env` has `PRICING_PROVIDER=tcgapi`, opening card details may use one TCG API request to refresh the price, if it hasn't been checked in 24 hours.
+
+Tell me what you see and I'll record it, then ask before staging or committing. This session still needs adding to `PROMPTS.md` before you `/clear`.
+
+**3. User:**
+
+> I verified that thumbnails work in both modes on My Collection and View card details. Record the browser results, update PROMPTS.md, rerun the five checks, scan the staged changes for secrets, and commit and push. Append the final commit report to the log without making another commit, then stop.
+
+### Summary
+
+- **Outcome:**
+  - **`LIVE_CARD_THUMBNAILS`** (off by default, set in `.env`): live printings show their own TCG API image, loaded straight from TCGplayer's CDN, uncropped and with `referrerpolicy="no-referrer"`. Nothing is downloaded or stored. Any `https` URL with a host is usable, so untested cards work too.
+  - **Where:** search results, the confirm page and, after the user's review, My Collection's Wanted posters and View card details, using the image URL saved with the printing. Listings, offers and trades are unchanged.
+  - **Fallback:** the placeholder and View on TCGplayer link show when thumbnails are off or the image is missing. When a thumbnail is shown, they stay in the page, hidden, and `static/js/thumbnails.js` reveals them if the image fails to load. Card detail and the posters gained the link as part of this.
+  - **LC-07 live check:** OP07-109 (11 printings) and OP01-120 (7) each showed one distinct, loading image per printing. 3 TCG API requests were used.
+  - **Tests:** 250, up from 230. The user verified search, then My Collection and card details in both modes. Docs: PRD story 93 and its decisions, change log, plan, README, HANDOFF, LC-07 and new verification notes.
+- **Deviations:**
+  - The first version kept thumbnails to search and confirm, as asked. After seeing their saved Luffy (TR) still showing "Image not shown", the user extended the setting to My Collection and card details. This is recorded as the post-verification change.
+  - Display permission (open decision 2) is still unconfirmed. The user chose an opt-in local mode for grading, so the default stays placeholders.
+- **Sideways:**
+  - **The first live-check run** piped the script into the interactive shell from PowerShell, which added a byte-order mark and ran nothing. The second run's page context was empty outside the test runner, so it saw no results and wasted one TCG API request. It was fixed with `setup_test_environment()`.
+  - **Test mistakes:** one test expected six "Image not shown" texts where its fixture gives five. Another asserted that "thumbnail-fallback" was absent, but the `<noscript>` style names it on every page. Ruff flagged a new `settings` import shadowed by an older test's loop variable.
+  - **Misplaced README section:** it first landed between the pricing bullets and their paragraph, and was moved before "Checks".
+  - **A stray tool call** to an unrelated publishing tool failed without changing anything.
+
 ## 2026-12-07 — LC-06: reference images for exact printings, then the View on TCGplayer link
 
 ### Transcript
@@ -35,7 +156,8 @@ Each entry has this shape:
 - **User messages:** copied word for word, as typed. The session started after `/clear`.
 - **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "The saved TR row holds…" and "Now the LC-06 entry, placed before 'Still to do':").
 - **Left out:** tool calls, raw tool output, the Chrome-browser skill text Claude read, a page-publishing guide Claude loaded by mistake and didn't use, and the reports of the three background page readers (TCGplayer's terms, TCG API's licensing and terms, Bandai's site).
-- **Not included:** Claude's reply to message 3 (the commit report), which comes after this entry is written. It is in the conversation.
+- **Added after commit `e658547`:** at the user's request, Claude's reply to message 3 (the commit report). It was not part of that commit.
+- **Not included:** the request to append the commit report ("Append your final e658547 commit report…") and Claude's reply to it, which came after it.
 - **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. No TCG API request was made. The image and product-page requests went to TCGplayer and needed no key. A local scratch-folder path in reply 1 is replaced with "[local scratch folder]", as earlier entries leave local paths out.
 
 **1. User:**
@@ -149,6 +271,24 @@ Tell me what you see and I'll record it in the verification notes. If it looks r
 > The TCGplayer links look good in my browser review. Record my overall approval in the verification notes and add this session to PROMPTS.md. Rerun the five checks, scan the staged changes for secrets, and commit and push if everything passes. Send me the commit hash.
 >
 > Keep the placeholders for now. Once a printing has a working thumbnail we’re allowed to display, keep View on TCGplayer only as a fallback for missing or broken images.
+
+**Claude** (added after commit `e658547`):
+
+I committed and pushed the change. The commit hash is **`e658547967ffcb5bf6b8b5e4dbaa2fff1037903e`** (short: `e658547`), and `main` is up to date with `origin/main`.
+
+**Before the commit:**
+- **Five checks:** `check`, `makemigrations --check`, the tests (230), `ruff check` and `ruff format --check` all passed.
+- **Secret scan of the staged changes:** no API keys, tokens, `.env` values, local paths or personal email addresses. The only matches were harmless: test lines that call `select_token(...)` and TCG API's public support address.
+
+**What's in the commit:**
+- **The View on TCGplayer link and its tests.**
+- **Verification notes:** they record your approval ("The TCGplayer links look good in my browser review.") and your rule for later.
+- **Your rule for later:** once a printing has a thumbnail we're allowed to display and it loads, the link stays only as a fallback for missing or broken images. It's recorded in the PRD (story 92, the link's design and open decision 2) and in the plan's open-decisions table. Nothing is built for it yet, and the placeholders stay.
+- **PROMPTS.md:** this session is the newest entry, with your three messages and my first two replies word for word. The one local folder path is removed.
+
+**Two things to know:**
+- **An older log addition went in too:** last session's LC-05 addition to PROMPTS.md had never been committed. It was a log update you'd asked for, so I included it rather than leave it uncommitted.
+- **This reply isn't in the log yet:** the entry was written before I sent it. If you want it there before you `/clear`, I'll add it in a small follow-up commit.
 
 ### Summary
 

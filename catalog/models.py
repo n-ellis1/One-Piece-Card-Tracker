@@ -2,7 +2,7 @@ from django.db import models
 
 from collection.grades import COMPANY_CHOICES, UNGRADED
 
-from .images import display_image_url
+from .images import display_image_url, live_thumbnail_url
 from .links import tcgplayer_product_url
 
 
@@ -43,6 +43,11 @@ class CardVariant(models.Model):
     @property
     def display_image(self):
         return display_image_url(self.is_demo, self.image_url)
+
+    @property
+    def live_thumbnail(self):
+        """The saved image URL for this exact printing, when LIVE_CARD_THUMBNAILS is on."""
+        return live_thumbnail_url(self.is_demo, self.image_url)
 
     @property
     def tcgplayer_url(self):
