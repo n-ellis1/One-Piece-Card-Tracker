@@ -2083,6 +2083,119 @@ class OtherSortsAndSearchTests(FiveEntryCollectionTestCase):
         self.assertContains(page, escape("<b>x</b>"))
 
 
+def page_links(page):
+    """The query string of each link in the pagination nav, keyed by its text."""
+    nav = re.search(r'<nav class="pagination".*?</nav>', page.content.decode(), re.S)
+    if nav is None:
+        return {}
+    return {
+        text.strip(): urllib.parse.parse_qs(query.replace("&amp;", "&"))
+        for query, text in re.findall(r'<a href="\?([^"]*)"[^>]*>([^<]+)</a>', nav.group(0))
+    }
+
+
+class PaginationTests(TotalTestCase):
+    """My Collection shows 12 entries a page, after search and sort."""
+
+    def setUp(self):
+        super().setUp()
+        # 13 "Crew" entries, $1.00 each, added Crew 01 first, plus one Zoro that
+        # a "crew" search leaves out: 14 entries and 14 priced copies in all.
+        for n in range(1, 14):
+            variant = self.variant(f"tcg-{n:03}", f"Crew {n:02}")
+            self.price(variant, Decimal("1.00"), datetime.date(2026, 12, 1))
+            self.entry(variant, 1)
+        zoro = self.variant("tcg-099", "Zoro")
+        self.price(zoro, Decimal("10.00"), datetime.date(2026, 12, 1))
+        self.entry(zoro, 1)
+
+    def get(self, **params):
+        return self.client.get(reverse("collection:index"), params)
+
+    def test_pages_hold_twelve_entries_in_the_searched_and_sorted_order(self):
+        crew_az = [f"Crew {n:02}" for n in range(1, 14)]
+
+        page = self.get(q="crew", sort="name_az")
+        self.assertEqual(shown_names(page), crew_az[:12])
+        self.assertContains(page, "Showing 1–12 of 13 matching entries · 14 in your collection")
+        self.assertContains(page, "Page 1 of 2")
+
+        page = self.get(q="crew", sort="name_az", page=2)
+        self.assertEqual(shown_names(page), crew_az[12:])
+        self.assertContains(page, "Page 2 of 2")
+
+        # Sort applies to the whole match list before it's split into pages.
+        page = self.get(q="crew", sort="name_za", page=2)
+        self.assertEqual(shown_names(page), ["Crew 01"])
+
+        # Without a search, all 14 entries are paged, newest first.
+        page = self.get()
+        self.assertEqual(shown_names(page)[:2], ["Zoro", "Crew 13"])
+        self.assertEqual(len(shown_names(page)), 12)
+        self.assertContains(page, "Showing 1–12 of 14 entries")
+        self.assertEqual(shown_names(self.get(page=2)), ["Crew 02", "Crew 01"])
+
+    def test_page_links_keep_the_search_and_sort(self):
+        first = page_links(self.get(q="crew", sort="name_za"))
+        self.assertEqual(
+            first,
+            {
+                "Next": {"q": ["crew"], "sort": ["name_za"], "page": ["2"]},
+                "Last": {"q": ["crew"], "sort": ["name_za"], "page": ["2"]},
+            },
+        )
+        second = page_links(self.get(q="crew", sort="name_za", page=2))
+        self.assertEqual(
+            second,
+            {
+                "First": {"q": ["crew"], "sort": ["name_za"], "page": ["1"]},
+                "Previous": {"q": ["crew"], "sort": ["name_za"], "page": ["1"]},
+            },
+        )
+        # No search: the links carry only the sort.
+        self.assertEqual(
+            page_links(self.get(sort="oldest"))["Next"], {"sort": ["oldest"], "page": ["2"]}
+        )
+
+    def test_changing_search_or_sort_starts_on_page_one(self):
+        page = self.get(q="crew", sort="name_az", page=2)
+        # The search and sort form has no page field, so submitting it starts again
+        # on page 1; the Clear search link drops the page too.
+        form = re.search(
+            r'<form method="get"[^>]*class="collection-controls".*?</form>',
+            page.content.decode(),
+            re.S,
+        ).group(0)
+        self.assertNotIn('name="page"', form)
+        self.assertIn('href="/collection/?sort=name_az"', form)
+        # What the form submits after a new sort: no page, so page 1 of the new order.
+        self.assertEqual(
+            shown_names(self.get(q="crew", sort="name_za")),
+            [f"Crew {n:02}" for n in range(13, 1, -1)],
+        )
+
+    def test_totals_cover_the_whole_collection_on_every_page(self):
+        # 13 × $1.00 + $10.00, whatever page, search or sort is shown.
+        for params in [{}, {"page": 2}, {"q": "crew", "sort": "price_low", "page": 2}]:
+            with self.subTest(params=params):
+                self.assertContains(
+                    self.get(**params),
+                    "Estimated collection value: $23.00 based on 14 of 14 copies",
+                )
+
+    def test_a_page_out_of_range_or_not_a_number_shows_a_real_page(self):
+        self.assertEqual(shown_names(self.get(page=99)), ["Crew 02", "Crew 01"])
+        for bad in ["abc", "0", "-1", ""]:
+            with self.subTest(page=bad):
+                self.assertEqual(len(shown_names(self.get(page=bad))), 12)
+
+    def test_one_page_has_no_page_nav(self):
+        page = self.get(q="zoro")
+        self.assertEqual(shown_names(page), ["Zoro"])
+        self.assertNotContains(page, 'class="pagination"')
+        self.assertContains(page, "Showing 1 of 14 entries")
+
+
 class PosterTileTests(TestCase):
     def test_tile_shows_printing_grade_quantity_and_availability_in_words(self):
         owner = User.objects.create_user(username="nami", password="x")

@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -44,6 +45,15 @@ EXPIRED_MESSAGE = (
 INVALID_MESSAGE = (
     "That selection isn't valid. Search again and pick the printing. Nothing was added."
 )
+COLLECTION_PAGE_SIZE = 12
+
+
+def _page_number(request):
+    """The requested page, or 1. Django's get_page() would send 0 or -1 to the last page."""
+    try:
+        return max(int(request.GET.get("page", "")), 1)
+    except ValueError:
+        return 1
 
 
 @login_required
@@ -56,7 +66,11 @@ def my_collection(request):
     total, demo_total = collection_totals(entries)
     query = request.GET.get("q", "").strip()[:100]
     sort = clean_sort(request.GET.get("sort", ""))
-    shown = sort_entries(search_entries(entries, query), sort)
+    matching = sort_entries(search_entries(entries, query), sort)
+    # Paged after search and sort. A missing, non-numeric or below-1 page shows
+    # page 1; a page past the end shows the last page.
+    page = Paginator(matching, COLLECTION_PAGE_SIZE).get_page(_page_number(request))
+    shown = page.object_list
     listings = active_listings_by_entry(request.user)
     for entry in shown:
         # Wear is seeded from the entry itself, never from its place in the grid.
@@ -71,6 +85,10 @@ def my_collection(request):
             "has_entries": bool(entries),
             "entry_count": len(entries),
             "entries": shown,
+            "page_obj": page,
+            "match_count": len(matching),
+            # Page links keep the search and sort; the page number is added in the template.
+            "page_params": urlencode({"q": query, "sort": sort} if query else {"sort": sort}),
             "total": total,
             "demo_total": demo_total,
             "query": query,

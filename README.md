@@ -10,6 +10,7 @@ My Collection is a grid of Wanted Posters, one per entry, each with its own worn
 - **The estimated collection value** covers the whole collection, for example "Estimated collection value: $47.50 based on 4 of 9 copies", with the price dates. Copies without a price for their exact printing and grade are left out. Demo prices are never counted in it; they get their own labelled "Demo estimate" line.
 - **Search my collection** filters by name or card number.
 - **Sort by** offers Newest added (the default), Oldest added, Price high to low, Price low to high, Name A–Z and Name Z–A. Unpriced cards go last in both price sorts, and changing the sort keeps the search.
+- **Pages:** the grid shows 12 entries a page, after the search and sort are applied. The First, Previous, Next and Last links below the grid keep the search and sort, and a new search or sort starts on page 1. The estimated collection value always covers the whole collection, not just the page.
 
 **Listings:** a collector can list any card they own with a free copy for a one-for-one trade, even their only copy, using **List for trade** on its poster or card detail page. Each collection entry can have one open listing at a time, and its poster then links to it. **Listings** in the header has separate sections, in this order: **Active trades** (when there are any), **Your listings**, **Browse other collectors' listings**, **Your offers** and **Trade history**. Browse shows other collectors' open listings, never your own, and is searchable by card name or number. Each shows only the listed card, its grade and the owner's username. Under "Your listings", a collector sees their own listings and their status. The owner can close a listing, and it stays closed; listing the card again creates a new listing. Removing the last copy of a listed card closes its listing as "card no longer available". Removing one of several copies leaves it open.
 
@@ -145,7 +146,6 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 
 Tests ignore the providers, keys and thumbnail setting in your `.env`. Under `manage.py test`, the settings switch to demo providers with blank keys, so a `.env` in live mode can't send test images or searches to xAI or TCG API. Tests that need a live provider set it themselves and mock the network.
 
-## Project documents
 ## Data relationships
 
 A collection is built from three models: Django's `User` (the collector), `CardVariant` in `catalog/models.py` (one exact printing: card number, name, set, rarity and finish), and `CollectionEntry` in `collection/models.py`, which links the two.
@@ -159,12 +159,13 @@ A collection is built from three models: Django's `User` (the collector), `CardV
 
 A unique constraint allows one entry per owner, printing and grade, so adding the same printing at the same grade raises its quantity instead of creating a second row. The same printing at a different grade, such as Ungraded ×2 and PSA 10 ×1, gets its own entry. Deleting a collector deletes their entries (`CASCADE`); a card variant that is still in someone's collection can't be deleted (`PROTECT`).
 
+## Project documents
 
 - [PRD](prd/one-piece-card-tracker.md): the product requirements and decisions
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md), and after the final phase, [View on TCGplayer link](docs/verification/post-v1-tcgplayer-link.md) and [optional live thumbnails](docs/verification/post-v1-live-thumbnails.md), [the first live Grok scan](docs/verification/post-v1-live-grok-scan.md) and [thumbnails on the trading pages](docs/verification/post-v1-trading-thumbnails.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md), and after the final phase, [View on TCGplayer link](docs/verification/post-v1-tcgplayer-link.md) and [optional live thumbnails](docs/verification/post-v1-live-thumbnails.md), [the first live Grok scan](docs/verification/post-v1-live-grok-scan.md), [thumbnails on the trading pages](docs/verification/post-v1-trading-thumbnails.md) and [My Collection pagination](docs/verification/post-v1-collection-pagination.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -176,6 +177,7 @@ Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.
 - Live catalog images stay as placeholders in this version (see below).
 - After the final phase: live search results and the confirm page have a **View on TCGplayer** link that opens the exact printing's product page in a new tab, so artwork can be compared there ([LC-06](docs/research/live-provider-checks.md)).
 - After the final phase: an optional `LIVE_CARD_THUMBNAILS` setting, off by default, shows each live printing's own image on search results, the confirm page, My Collection and card details, with the placeholder and link as the fallback ([LC-07](docs/research/live-provider-checks.md), see [Live card thumbnails](#live-card-thumbnails-optional-off-by-default)). It was then extended to the cards on the trading pages (PRD story 94).
+- After the final phase: My Collection is paged, 12 entries a page, after search and sort (PRD story 95).
 
 ## Known limitations
 

@@ -31,12 +31,30 @@
   {% endif %}
 
   {% if entries %}
-    <p class="shown-count">Showing {{ entries|length }} of {{ entry_count }} entr{{ entry_count|pluralize:"y,ies" }}</p>
+    {% if page_obj.has_other_pages %}
+      <p class="shown-count">Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {% if query %}{{ match_count }} matching entr{{ match_count|pluralize:"y,ies" }} · {{ entry_count }} in your collection{% else %}{{ entry_count }} entr{{ entry_count|pluralize:"y,ies" }}{% endif %}</p>
+    {% else %}
+      <p class="shown-count">Showing {{ entries|length }} of {{ entry_count }} entr{{ entry_count|pluralize:"y,ies" }}</p>
+    {% endif %}
     <ul class="poster-grid">
       {% for entry in entries %}
         {% include "collection/includes/poster.html" %}
       {% endfor %}
     </ul>
+    {% if page_obj.has_other_pages %}
+      {# Each link keeps the search and sort. The form above has no page field, so a new search or sort starts on page 1. #}
+      <nav class="pagination" aria-label="Collection pages">
+        {% if page_obj.has_previous %}
+          <a href="?{{ page_params }}&amp;page=1">First</a>
+          <a href="?{{ page_params }}&amp;page={{ page_obj.previous_page_number }}" rel="prev">Previous</a>
+        {% endif %}
+        <span class="page-current" aria-current="page">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+          <a href="?{{ page_params }}&amp;page={{ page_obj.next_page_number }}" rel="next">Next</a>
+          <a href="?{{ page_params }}&amp;page={{ page_obj.paginator.num_pages }}">Last</a>
+        {% endif %}
+      </nav>
+    {% endif %}
   {% elif has_entries %}
     <section class="paper-panel empty-state">
       <h2>No matching cards</h2>
