@@ -146,6 +146,19 @@ Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, ins
 Tests ignore the providers, keys and thumbnail setting in your `.env`. Under `manage.py test`, the settings switch to demo providers with blank keys, so a `.env` in live mode can't send test images or searches to xAI or TCG API. Tests that need a live provider set it themselves and mock the network.
 
 ## Project documents
+## Data relationships
+
+A collection is built from three models: Django's `User` (the collector), `CardVariant` in `catalog/models.py` (one exact printing: card number, name, set, rarity and finish), and `CollectionEntry` in `collection/models.py`, which links the two.
+
+- **One collector has many collection entries.** `CollectionEntry.owner` is a foreign key to the user (`related_name="collection_entries"`), so `user.collection_entries` lists every card in that collector's collection.
+- **One card variant appears in many collectors' entries.** `CollectionEntry.variant` is a foreign key to `CardVariant` (also `related_name="collection_entries"`), so `variant.collection_entries` lists the entries of every collector who owns that printing.
+- **Together, these make a many-to-many relationship between collectors and card variants, through `CollectionEntry`.** A collector can own many printings, and a printing can be owned by many collectors. No `ManyToManyField` is declared; `CollectionEntry` is the join model: instead of a plain link table, each row also stores the details of that collector's copies of that exact printing:
+  - `quantity`: how many copies they own;
+  - `grading_company` and `grade`: the grade, for example Ungraded, or PSA with grade 10;
+  - `added_at`: when the entry was created.
+
+A unique constraint allows one entry per owner, printing and grade, so adding the same printing at the same grade raises its quantity instead of creating a second row. The same printing at a different grade, such as Ungraded ×2 and PSA 10 ×1, gets its own entry. Deleting a collector deletes their entries (`CASCADE`); a card variant that is still in someone's collection can't be deleted (`PROTECT`).
+
 
 - [PRD](prd/one-piece-card-tracker.md): the product requirements and decisions
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
