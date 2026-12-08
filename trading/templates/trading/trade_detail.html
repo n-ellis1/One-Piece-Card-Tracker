@@ -15,13 +15,13 @@
   <div class="trade-cards">
     <section class="paper-panel trade-card" aria-labelledby="owner-card-heading">
       <h2 id="owner-card-heading">{% if is_owner %}Your card{% else %}{{ trade.owner.username }}'s card{% endif %}</h2>
-      {% include "collection/includes/card_summary.html" with card=trade.owner_variant %}
+      {% include "collection/includes/card_summary.html" with card=trade.owner_variant show_tcgplayer_link=True show_live_thumbnail=True %}
       <p><strong>Grade:</strong> {{ trade.owner_grade_label }}</p>
       <p><strong>From:</strong> {{ trade.owner.username }}{% if is_owner %} (you){% endif %}, the listing owner</p>
     </section>
     <section class="paper-panel trade-card" aria-labelledby="maker-card-heading">
       <h2 id="maker-card-heading">{% if is_owner %}{{ trade.maker.username }}'s card{% else %}Your card{% endif %}</h2>
-      {% include "collection/includes/card_summary.html" with card=trade.maker_variant %}
+      {% include "collection/includes/card_summary.html" with card=trade.maker_variant show_tcgplayer_link=True show_live_thumbnail=True %}
       <p><strong>Grade:</strong> {{ trade.maker_grade_label }}</p>
       <p><strong>From:</strong> {{ trade.maker.username }}{% if not is_owner %} (you){% endif %}, who made the offer</p>
     </section>

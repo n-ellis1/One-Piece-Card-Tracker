@@ -1,6 +1,6 @@
 {# One printing's catalog details. Never built from the finish alone (LC-01, LC-04a). #}
-{# show_tcgplayer_link and show_live_thumbnail: search results, the confirm page and card detail turn them on (LC-06, LC-07). #}
-{# Listings, offers and trades don't. #}
+{# show_tcgplayer_link and show_live_thumbnail: search results, the confirm page and card detail turn them on (LC-06, LC-07), #}
+{# and so do the listing, offer and trade pages (story 94). Both only read the saved card; nothing calls a provider. #}
 {# A live thumbnail appears only with LIVE_CARD_THUMBNAILS on. It loads from the original host, uncropped, #}
 {# and the placeholder and View on TCGplayer link stay in the page as its fallback (static/js/thumbnails.js). #}
 {% with thumbnail=card.live_thumbnail %}

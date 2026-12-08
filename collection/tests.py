@@ -1627,8 +1627,9 @@ class SavedCardThumbnailTests(TestCase):
             self.assertContains(page, tcgplayer_link(product_id), count=1, html=True)
 
     @override_settings(LIVE_CARD_THUMBNAILS=True)
-    def test_listings_and_trades_keep_the_placeholder(self):
-        # Those pages include the card summary without the thumbnail or link flags.
+    def test_the_card_summary_without_its_flags_keeps_the_placeholder(self):
+        # Thumbnails and links are opt-in per include. Trading turns them on (story 94);
+        # trading/tests.py covers those pages.
         html = render_to_string("collection/includes/card_summary.html", {"card": self.tr.variant})
 
         self.assertNotIn("live-thumbnail", html)

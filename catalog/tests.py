@@ -641,3 +641,17 @@ class DemoVisionTests(SimpleTestCase):
     def test_an_image_outside_the_sample_set_is_not_recognized(self):
         with self.assertRaises(UnrecognizedDemoImage):
             DemoVisionProvider().read(PHOTO)
+
+
+class TestRunUsesDemoProvidersTests(SimpleTestCase):
+    """A local .env in live mode must not reach automated tests (config/settings.py)."""
+
+    def test_the_test_run_ignores_the_local_env_providers_and_keys(self):
+        settings = django_settings
+        self.assertTrue(settings.TESTING)
+        self.assertEqual(
+            (settings.CATALOG_PROVIDER, settings.PRICING_PROVIDER, settings.VISION_PROVIDER),
+            ("demo", "demo", "demo"),
+        )
+        self.assertEqual((settings.TCGAPI_KEY, settings.XAI_API_KEY), ("", ""))
+        self.assertFalse(settings.LIVE_CARD_THUMBNAILS)

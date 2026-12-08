@@ -113,7 +113,7 @@ Settings are read from `.env` (see `.env.example`). Local development needs no c
 
 ### Live card thumbnails (optional, off by default)
 
-Live cards show a placeholder and a **View on TCGplayer** link on search results, the confirm page, My Collection and View card details. To see each printing's own catalog image there instead, for example while grading:
+Live cards show a placeholder and a **View on TCGplayer** link on search results, the confirm page, My Collection, View card details and the trading pages. To see each printing's own catalog image there instead, for example while grading:
 
 1. Stop the server (Ctrl+C).
 2. In `.env`, set `LIVE_CARD_THUMBNAILS=True` (add the line if it isn't there).
@@ -125,7 +125,8 @@ To turn them off afterwards, set `LIVE_CARD_THUMBNAILS=False` (or delete the lin
 - My Collection and card details use the image URL saved with the card, so cards already in your collection show their artwork too. A card saved without an image URL keeps the placeholder and the link.
 - The browser loads each image straight from its original host (TCGplayer's CDN today), whole and uncropped, so watermarks such as "SAMPLE" stay. The app never downloads or stores image files, so none can end up in Git.
 - A printing with no usable image URL shows the placeholder and the link. If an image fails to load, the page swaps in the placeholder and the link.
-- Listings, offers, trades and demo cards are unchanged.
+- **Trading pages** show the saved artwork of each card they already display: browse listings, listing details, pending and accepted offers, the card you're about to offer, and active and completed trades. Text-only rows, such as the offer search results and the trade summaries, stay text. Opening these pages makes no catalog or pricing request.
+- Demo cards keep their mock images.
 - Display permission for these images is unconfirmed ([LC-06](docs/research/live-provider-checks.md)), so leave it off outside local review.
 
 ## Checks
@@ -142,13 +143,15 @@ uv run ruff format --check .
 
 Tests use a file-backed SQLite database, `test_db.sqlite3` at the repo root, instead of an in-memory one, so the tests of overlapping trade actions (two acceptances competing for the last copy, and two final receipts at once) can open separate connections to the same database. Django creates and deletes it on each run, and it's git-ignored. The full suite takes a minute or two.
 
+Tests ignore the providers, keys and thumbnail setting in your `.env`. Under `manage.py test`, the settings switch to demo providers with blank keys, so a `.env` in live mode can't send test images or searches to xAI or TCG API. Tests that need a live provider set it themselves and mock the network.
+
 ## Project documents
 
 - [PRD](prd/one-piece-card-tracker.md): the product requirements and decisions
 - [Implementation plan](plans/one-piece-card-tracker.md): the 12 phases and their checks
 - [Provider research](docs/research/one-piece-api-options.md) and [live provider checks](docs/research/live-provider-checks.md)
 - [Prototypes](prototypes/README.md): the approved Wanted Poster design for My Collection
-- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md), and after the final phase, [View on TCGplayer link](docs/verification/post-v1-tcgplayer-link.md) and [optional live thumbnails](docs/verification/post-v1-live-thumbnails.md)
+- Verification notes, one per phase: [Phase 1](docs/verification/phase-01.md), [Phase 2](docs/verification/phase-02.md), [Phase 3](docs/verification/phase-03.md), [Phase 4](docs/verification/phase-04.md), [Phase 5](docs/verification/phase-05.md), [Phase 6](docs/verification/phase-06.md), [Phase 7](docs/verification/phase-07.md), [Phase 8](docs/verification/phase-08.md), [Phase 9](docs/verification/phase-09.md), [Phase 10](docs/verification/phase-10.md), [Phase 11](docs/verification/phase-11.md), [Phase 12](docs/verification/phase-12.md), and after the final phase, [View on TCGplayer link](docs/verification/post-v1-tcgplayer-link.md) and [optional live thumbnails](docs/verification/post-v1-live-thumbnails.md), [the first live Grok scan](docs/verification/post-v1-live-grok-scan.md) and [thumbnails on the trading pages](docs/verification/post-v1-trading-thumbnails.md)
 - [AI session log](PROMPTS.md)
 - [CLAUDE.md](CLAUDE.md): project instructions
 
@@ -159,7 +162,7 @@ Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.
 - `seed_demo` marks the accounts it creates and only ever changes those. A rerun keeps the walkthrough's progress; `--reset` rebuilds it. It runs only with `DEBUG` on and every provider set to `demo`.
 - Live catalog images stay as placeholders in this version (see below).
 - After the final phase: live search results and the confirm page have a **View on TCGplayer** link that opens the exact printing's product page in a new tab, so artwork can be compared there ([LC-06](docs/research/live-provider-checks.md)).
-- After the final phase: an optional `LIVE_CARD_THUMBNAILS` setting, off by default, shows each live printing's own image on search results, the confirm page, My Collection and card details, with the placeholder and link as the fallback ([LC-07](docs/research/live-provider-checks.md), see [Live card thumbnails](#live-card-thumbnails-optional-off-by-default)).
+- After the final phase: an optional `LIVE_CARD_THUMBNAILS` setting, off by default, shows each live printing's own image on search results, the confirm page, My Collection and card details, with the placeholder and link as the fallback ([LC-07](docs/research/live-provider-checks.md), see [Live card thumbnails](#live-card-thumbnails-optional-off-by-default)). It was then extended to the cards on the trading pages (PRD story 94).
 
 ## Known limitations
 
@@ -176,7 +179,7 @@ Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.
 - The live TCG API catalog and pricing were checked end to end once ([LC-05](docs/research/live-provider-checks.md), 2026-12-08). One real card (OP07-109, Monkey.D.Luffy (TR)) was searched, confirmed and saved with its TCG API price. Automated tests still use mocked responses, and demo mode needs no key.
 - Graded price estimates aren't available. TCG API Free has no graded prices, and paid sources are out of scope, so graded entries show "No graded estimate available".
 - Each live price refresh uses one TCG API request (a search by card number), out of the Free plan's 100 a day.
-- The Grok scanner client hasn't been run against the live service from the app yet. It is tested against mocked responses, and Phase 3 was verified in demo mode. A live check is pending, after a review of xAI's data retention terms.
+- The Grok scanner has had one live run through the app (LC-08, 2026-12-08): a clear photo of OP07-109 was read correctly and saved only after Confirm. Otherwise it's tested against mocked responses. xAI's developer FAQ says API requests, including photos, are kept for 30 days and not used for training without permission. Its binding terms couldn't be read, so check them before relying on live scanning (PRD open decision 3).
 - Scanning covers English printings only. A non-English card is read, but its exact printing may not be in the catalog, and the app says so.
 - In demo mode every price is demo data, so the real collection value always reads "No estimate available" and the labelled demo estimate shows instead. A real total needs live TCG API prices.
 - Lost shipments and disputes after a card is marked sent are out of scope. Once a card is marked sent the trade can't be cancelled, so a trade where the other collector never sends their card or never confirms receipt stays in progress, and both reserved copies stay reserved. The app has no way to resolve it.

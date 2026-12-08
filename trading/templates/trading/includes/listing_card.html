@@ -1,6 +1,6 @@
 {# One open listing in the browse list: the printing, its grade and the owner's username only. #}
 <li class="paper-panel listing-card" id="listing-{{ listing.pk }}">
-  {% include "collection/includes/card_summary.html" with card=listing.variant %}
+  {% include "collection/includes/card_summary.html" with card=listing.variant show_tcgplayer_link=True show_live_thumbnail=True %}
   <div class="listing-meta">
     <p class="listing-grade"><strong>Grade:</strong> {{ listing.grade_label }}</p>
     <p class="listing-owner"><strong>Listed by:</strong> {{ listing.owner.username }}{% if listing.owner_id == user.pk %} (you){% endif %}</p>

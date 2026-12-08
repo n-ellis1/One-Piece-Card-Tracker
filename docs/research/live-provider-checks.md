@@ -544,6 +544,58 @@ The three images are different artwork and agree with each row's name and rarity
 
 ---
 
+## LC-08: the app's own Scan a Card flow, live Grok and TCG API (photo P-01)
+
+- **Date:** 2026-12-08 local.
+- **Question:** through the app's real views, not a standalone script, does a live Grok scan of the cropped OP07-109 photo read the right number? Does it show the matching printings, save nothing until Confirm, and then save exactly Monkey.D.Luffy (TR), Two Legends, ID 704647?
+- **Photo:** P-01, the user's cropped clear Luffy PNG (455×642). It was kept outside the repo, isn't committed, and its path and bytes appear in no output or note.
+
+### xAI terms review, before the upload
+
+- **Read (HTTP 200, no "last updated" date):** xAI's developer [security FAQ](https://docs.grok.com/developers/faq/security). `docs.x.ai/docs/faq/security` redirects there.
+  - **Retention:** "all API requests and responses are stored on our servers (encrypted at rest) for 30 days for auditing purposes in the event of suspected abuse or misuse", then deleted automatically.
+  - **Training:** "SpaceXSI never trains on your API inputs or outputs without your explicit permission."
+  - **Zero Data Retention:** a team admin can turn it on for the whole team in Team Settings. The FAQ adds: "For most customers, we do not recommend enabling ZDR."
+  - **Gaps:** the FAQ says nothing specific about images, never mentions the `store` parameter or stateless chat completions, and names the operator only as "SpaceXSI".
+- **Couldn't read (HTTP 403 to automated fetches):** [enterprise terms](https://x.ai/legal/terms-of-service-enterprise), [privacy policy](https://x.ai/legal/privacy-policy), [data processing addendum](https://x.ai/legal/data-processing-addendum) and [enterprise FAQ](https://x.ai/legal/enterprise/faq). `docs.grok.com/developers` returned 404.
+- **Decision (user, 2026-12-08):** go ahead with one live scan on the FAQ as it stands. Treat the upload as subject to the default 30-day retention: the app's `store: false` isn't assumed to shorten it, and ZDR wasn't enabled. The binding terms and the operator's legal name are still unconfirmed (PRD open decision 3).
+
+### Method
+
+- **Script:** a scratch script outside the repo set `VISION_PROVIDER=grok` for its own process only; `.env` was not changed. Catalog and pricing were already `tcgapi`. It then used Django's test client against the local development database.
+- **Test account:** it created a separate collector, `lc08_scan_check`, with an unusable password and signed in with `force_login`. The account starts with an empty collection.
+- **Requests:** it posted the photo to the real Scan a Card form, followed the redirect to the scan results page, opened the confirm page for 704647, and posted Confirm as Ungraded.
+- **Other collectors:** before and after each step it compared a hash of every other collector's collection entries. The counts and contents were not printed.
+- **Secrets:** the key and photo were never printed, and the output was filtered for key-like strings.
+- **Requests used:** 1 xAI chat completion and 1 TCG API search. Token use and cost weren't captured; LC-03 and LC-04 put one read at about $0.003.
+
+### Results
+
+| Step | Result |
+|---|---|
+| Scan upload | HTTP 302 to the scan results page in **16.89 s**. One code read: **`OP07-109`**, English, not demo. |
+| Scan results | HTTP 200, provider "TCG API", **11 printings for OP07-109**, the same 11 as LC-03. Every one appeared on the page, including **704647, Monkey.D.Luffy (TR), OP08: Two Legends, TR, Foil**. |
+| After the scan | The test account had **no entries**. Other collectors were unchanged. |
+| Confirm page (GET) | HTTP 200 for Monkey.D.Luffy (TR), OP08: Two Legends, 704647. Still **no entries**. |
+| Confirm (POST, Ungraded) | HTTP 302 to My Collection, with the message "Added Monkey.D.Luffy (TR) (Ungraded). You now have 1." |
+| After Confirm | Exactly one entry: `tcgapi` 704647, Monkey.D.Luffy (TR), OP08: Two Legends, OP07-109, Ungraded, quantity 1. Other collectors were unchanged. |
+
+**Result: PASS.** Grok read OP07-109, the results showed every matching printing without filtering, scanning and opening the confirm page saved nothing, and Confirm saved the exact printing once.
+
+### Limits of what this verified
+
+- **One photo, one run:** the clear, cropped P-01 only. Glare and similar-variant photos weren't rerun through the app; LC-04 covered them with a standalone script.
+- **Retention isn't verified:** nothing here shows what xAI keeps. The FAQ's 30 days is assumed. The `x-zero-data-retention` response header wasn't read.
+- **Pages, not a browser:** the HTML was checked through Django's test client. Layout, the thumbnails and the TCGplayer link weren't checked; the user's browser check covers those.
+- **Shared catalog row:** Confirm refreshes the shared `CardVariant` row for 704647 and its saved price, as every confirm does. That row is catalog data, not anyone's collection.
+- **Test account left in place:** `lc08_scan_check` keeps its one copy as evidence. It can't sign in, and an admin can delete it.
+
+### Browser check (user, 2026-12-08)
+
+**Passed.** The user ran the Scan a Card steps in [the verification notes](../verification/post-v1-live-grok-scan.md) with their own test collector and live Grok: "The live scan passed in my browser, and the artwork showed in the right places." This covers the layout, thumbnails and links that the test client couldn't. It was a second xAI request for P-01, which falls under the same 30-day retention.
+
+---
+
 ## Still to do for §9.1
 
 - **Japanese coverage (out of scope for the first version):** whether TCG API covers Japanese printings more broadly is unverified. Revisit only if the scope changes.

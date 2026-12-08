@@ -5,6 +5,7 @@ file when one exists. `.env.example` lists every variable with placeholders.
 """
 
 import os
+import sys
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -165,3 +166,12 @@ XAI_API_KEY = os.environ.get("XAI_API_KEY", "").strip()
 # image host. Nothing is downloaded or stored. Display permission is unconfirmed
 # (LC-06), so turn it on only for local review.
 LIVE_CARD_THUMBNAILS = env_bool("LIVE_CARD_THUMBNAILS", False)
+
+# Automated tests never use the local .env's providers or keys, so a live .env
+# can't send test images or searches to a real service. A test that needs a
+# provider or key sets it with override_settings and mocks the network.
+TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
+if TESTING:
+    CATALOG_PROVIDER = PRICING_PROVIDER = VISION_PROVIDER = "demo"
+    TCGAPI_KEY = XAI_API_KEY = ""
+    LIVE_CARD_THUMBNAILS = False

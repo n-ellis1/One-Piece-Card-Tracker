@@ -28,6 +28,190 @@ Each entry has this shape:
     - **Deviations:** recommendations overridden, follow-up questions asked
     - **Sideways:** failures, wrong turns, and how they were caught
 
+## 2026-12-08 — LC-08: xAI terms review and the first live Grok scan, then card artwork throughout trading
+
+### Transcript
+
+- **User messages:** copied word for word, as typed. The session started after `/clear`. Messages 1 and 3 were pasted into the prompt.
+- **Claude's replies:** each turn's final reply, copied word for word, except that the replies' `##` section headings are written here as bold lines so they don't break this log's headings. Left out are the short progress lines Claude wrote between tool calls (for example "I'll start with the handoff and session log." and "Writing the check script in the scratchpad:").
+- **Left out:** tool calls and raw tool output, including the scratch script for the live scan, the web-fetch agent's report on xAI's pages, and the test runs' output.
+- **Not included:** Claude's reply to message 4 (the commit report), which comes after this entry is written.
+- **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. The xAI and TCG API keys were never printed. The photo was sent to xAI but its contents, file name and location appear nowhere below. No local paths appear below.
+
+**1. User:**
+
+> Read HANDOFF.md and verify the live Scan a Card flow. Review xAI’s current API photo retention and training terms before uploading anything. If the terms are unclear, report what you found and pause before sending the photo.
+>
+> Use my Luffy photo to check that Grok reads OP07-109, the app shows the matching printings, and I can select Monkey.D.Luffy (TR) from Two Legends (704647). Verify that scanning alone saves nothing and that Confirm saves the correct printing. Use a test account for any automated save so my collection stays untouched.
+>
+> Keep API keys and uploads out of Git and logs. Report the results, give me the browser steps, and wait for my approval before committing or pushing.
+
+**Claude:**
+
+I've paused before sending the photo. xAI's current terms don't clearly cover this upload, so nothing has gone to xAI, and I haven't changed any files, accounts or the database.
+
+**What xAI's terms say today**
+
+Only one page loaded: xAI's developer security FAQ at `docs.grok.com/developers/faq/security`. It has no "last updated" date.
+
+- **Retention:** "all API requests and responses are stored on our servers (encrypted at rest) for 30 days for auditing purposes in the event of suspected abuse or misuse," then deleted automatically. The FAQ doesn't say anything specific about uploaded images.
+- **Training:** "never trains on your API inputs or outputs without your explicit permission." It doesn't say how that permission would be given for API data.
+- **Turning retention off:** a team admin can enable "Zero Data Retention" in Team Settings. It applies to the whole team, not one key, and responses then carry an `x-zero-data-retention` header. The FAQ itself says most customers shouldn't need it.
+
+**Why I'm treating this as unclear**
+
+1. **I couldn't read the binding documents.** The enterprise terms, privacy policy, data processing addendum and enterprise FAQ on `x.ai/legal/...` all returned HTTP 403 (access refused) to automated fetches. The FAQ I could read isn't the contract.
+2. **`store: false` doesn't seem to stop retention.** The app sends that setting, but the FAQ never mentions it and says *all* requests are kept for 30 days. Your photo would probably be stored for 30 days unless Zero Data Retention is on.
+3. **It's still unclear who runs the API.** The FAQ only says "SpaceXSI" and never says whether that's the same company as X.AI LLC. This was already an open question in the PRD (open decision 3) and it's still unanswered.
+
+**Ready once you decide (nothing has been sent)**
+
+- `XAI_API_KEY` is set in `.env`; I didn't print its value.
+- **`VISION_PROVIDER` isn't set, so the app scans in demo mode.** A live scan needs `VISION_PROVIDER=grok` in `.env` and a server restart. Catalog and pricing are already live.
+- **I haven't opened the photo or confirmed it's the right file.** I've only spotted a "One Piece Card Test" folder in your Pictures, Downloads or Desktop.
+
+**Your options**
+
+1. **You read the four legal pages in your browser** (links above) and tell me whether they agree with the FAQ. I'll then record the result for PRD open decision 3 and run the scan.
+2. **Enable Zero Data Retention on your xAI team first.** The 30-day storage then no longer applies, and the API should still work for single scans like this. I'd check for the `x-zero-data-retention: true` response header during the scan.
+3. **Go ahead on the FAQ as it stands.** That means accepting 30-day storage and the unconfirmed company name; the earlier checks sent five photos under these same terms.
+4. **Don't run the live scan for now.** The README keeps saying it's pending.
+
+**Browser steps, for after you choose**
+
+Sign-ins, the photo and the test account are as follows. Running the Scan step sends the photo to xAI, so wait until you've chosen.
+
+1. Add `VISION_PROVIDER=grok` to `.env`, then run `uv run python manage.py runserver`.
+2. Sign in as a new test collector so your real collection isn't touched. Note that collection's contents.
+3. Open **Scan a Card** and upload the Luffy photo. Check that the number read is **OP07-109** and that the results list its printings.
+4. **Before confirming,** open **My Collection** and check it's unchanged; scanning alone shouldn't save anything.
+5. Select **Monkey.D.Luffy (TR), Two Legends (704647)** and click **Confirm**. My Collection should then show exactly that printing with a quantity of 1.
+
+For any automated save I'd create a separate test account in the local database. I'd keep the photo out of the repo, and leave the key and the image out of the logs and the notes.
+
+Which option do you want? I won't stage, commit or push anything without your go-ahead.
+
+**2. User:**
+
+> Go ahead with option 3 for one live scan using my cropped Luffy card photo. Treat the upload as subject to the default 30-day retention and keep the limits of what you verified in the notes. Use a separate test account. Check that the scan reads OP07-109, shows the matching printings, and saves nothing until I confirm. Then verify that confirming saves Monkey.D.Luffy (TR) from Two Legends, printing 704647. Keep my real collection, API key, and photo out of the test results and logs. Give me the browser steps and wait for my approval before committing or pushing.
+
+**Claude:**
+
+The live scan passed. It sent the photo to xAI once, through the app's real Scan a Card pages, using a separate test account. Nothing is staged, committed or pushed.
+
+| Check | Result |
+|---|---|
+| Grok reads the number | **OP07-109**, English, in 16.9 s |
+| Matching printings shown | **All 11 printings for OP07-109**, each one on the page, including **704647, Monkey.D.Luffy (TR), OP08: Two Legends** |
+| Scanning saves nothing | The test account had **no cards** after the scan, and still none on the confirm page before Confirm |
+| Confirm saves the right printing | "Added Monkey.D.Luffy (TR) (Ungraded). You now have 1." **One entry: 704647, Ungraded, quantity 1** |
+| Your collection | **Untouched.** Every other collector's entries were identical before and after, compared by fingerprint so none were printed |
+
+**How I kept it separate:** the test account is `lc08_scan_check`. It has no password, so nobody can sign in as it, and it keeps its one Luffy as evidence. I turned on Grok scanning for that one run only, so your `.env` is unchanged and the app still scans in demo mode. The API key, the photo and its location appear in no output or file.
+
+**Limits, also in the notes:**
+- It was one clear photo, run once. Glare and similar-printing photos weren't rerun through the app.
+- I checked the pages without a browser, so layout, thumbnails and the TCGplayer link still need your browser check.
+- I'm assuming xAI keeps the photo for 30 days, as its FAQ says; I didn't check what it actually kept. The binding terms still couldn't be read, so PRD open decision 3 stays open.
+- Confirm also refreshed the shared catalog row and saved price for 704647, as every Confirm does. That's catalog data, not anyone's collection.
+
+**Docs updated:**
+- `docs/research/live-provider-checks.md` has a new LC-08 section: the terms review, how the check ran, the results and the limits.
+- `docs/verification/post-v1-live-grok-scan.md` is new, with your browser steps and a "pending" spot for your result.
+- The PRD's open decision 3 and change log, the README's known limitation, and `HANDOFF.md` are updated.
+
+**Checks:** Django `check`, the migrations check, `ruff check` and `ruff format --check` pass. I didn't rerun the full test suite because no code changed. A scan of the changes found no keys, personal paths, email addresses or image data.
+
+**Browser steps**
+
+Each scan you run sends the photo to xAI again.
+
+1. Add `VISION_PROVIDER=grok` to `.env` and restart with `uv run python manage.py runserver`.
+2. In a private window, open `http://127.0.0.1:8000/accounts/signup/` and create a new test collector, not your own account.
+3. Check that **My Collection** is empty.
+4. Open **Scan a Card**, upload the cropped Luffy photo and submit. You should see **OP07-109** with 11 printings.
+5. In another tab, check that My Collection is still empty.
+6. Select **Monkey.D.Luffy (TR), OP08: Two Legends**. Check the confirm page, then check that My Collection is still empty.
+7. Leave the grade as **Ungraded** and click **Confirm**. My Collection should show exactly that printing with a quantity of 1.
+8. Optional: remove `VISION_PROVIDER=grok` from `.env` and restart to go back to demo scanning.
+
+Tell me what you see and I'll record it in the verification note. After that, I'll ask before staging, committing or pushing anything. `PROMPTS.md` also has last session's uncommitted log addition, and this session isn't logged yet; I'll add it when you ask.
+
+**3. User:**
+
+> The live scan passed in my browser, and the artwork showed in the right places. Record that result in LC-08. The last change I want is for card artwork to show throughout trading.
+>
+> Extend LIVE_CARD_THUMBNAILS to the listings page, listing details, offer selection and confirmation, and active and completed trade pages. Wherever each side’s card is already displayed, show the artwork for its exact printing. Use the saved image URLs, preserve the full artwork and watermarks, and keep the placeholder and View on TCGplayer fallback when thumbnails are off, missing, or broken.
+>
+> Keep the existing trade visibility rules. Opening these pages shouldn’t trigger new catalog API requests. Run all five checks and let me verify one trade from listing through completion before committing or pushing.
+
+**Claude:**
+
+Card artwork now shows throughout trading, and all five checks pass (258 tests). Your LC-08 result is recorded. One problem came up while running the checks: the test suite was probably making real xAI and TCG API requests. I've fixed that, and it's explained below.
+
+**Artwork on the trading pages**
+
+- **Where it shows:** with `LIVE_CARD_THUMBNAILS=True`, every place trading already showed a card now shows its exact printing's artwork:
+  - browse listings
+  - the listed card on listing details
+  - the owner's pending and accepted offers
+  - "The card you're offering" after you choose a card
+  - your own pending offer
+  - both cards on the trade page, whether active, completed or cancelled
+- **Fallback:** the artwork comes from the image URL saved with each card, shown whole so watermarks stay. With thumbnails off, or an image missing or broken, you get the placeholder and a visible **View on TCGplayer** link, as on card detail.
+- **Text-only rows stay text:** the offer search results, your listings and offers lists, the trade summaries and the mark-sent page never displayed the card itself, so I left them alone. If you want small artwork in the offer search results too, that's a quick follow-up.
+- **Rules unchanged:** the 7 new tests run with live TCG API selected and the network set to fail any request, so they confirm that opening a trading page makes no catalog or pricing request. Your unlisted cards don't appear on others' pages, and a third collector still gets a 404 on the trade.
+
+**Problem found: tests were sending live requests**
+
+The first full test run failed 9 scan tests, and a rerun failed the same way. Your `.env` still has `VISION_PROVIDER=grok` from the scan check. Those tests don't set a provider, so they picked up your real xAI key, and through `CATALOG_PROVIDER=tcgapi` probably TCG API too.
+
+- **What was sent:** across the two runs, real requests were very likely sent. The images were the app's own fake demo cards, not your photos. I didn't count the requests; your xAI and TCG API dashboards would show them.
+- **The fix:** when tests run, they now ignore the providers, keys and thumbnail setting in `.env` and use demo providers with blank keys (`config/settings.py`). A new test checks this. I ran that test on its own first, then the full suite, both with your `.env` still in live mode.
+
+This is a change you didn't ask for, so I've recorded it in the PRD, the README and the verification notes.
+
+**Docs updated**
+
+- **LC-08:** your browser result is recorded in `docs/research/live-provider-checks.md` and its verification note.
+- **Trading artwork:** PRD story 94 and a change-log entry, the plan, the README, `HANDOFF.md`, and the new `docs/verification/post-v1-trading-thumbnails.md`. A secrets scan of all changes found nothing.
+
+**Browser steps: one trade from listing to completion**
+
+1. In `.env`, set `LIVE_CARD_THUMBNAILS=True` and restart with `uv run python manage.py runserver`.
+2. **Collector A** (new test account): add **OP07-109 Monkey.D.Luffy (TR)** with **Add a card**, then **List for trade** it from My Collection.
+3. **Collector B** (second test account, private window): add a different live card, for example **OP01-120**.
+4. As B, open **Listings**: A's Luffy shows its artwork, on the list and on the listing page.
+5. As B, choose your card under **Your offer**. The preview shows its artwork. Then **Make offer**: your pending offer shows the artwork.
+6. As A, open the listing: both cards show their artwork. **Accept**, then **Open trade**: both cards show.
+7. Each collector marks **sent**, then **received**. The completed trade page still shows both cards.
+8. **Fallback:** set `LIVE_CARD_THUMBNAILS=False`, restart, and reopen the trade. You should see placeholders with visible View on TCGplayer links.
+
+`VISION_PROVIDER=grok` is still in your `.env`, so any scan you run in the app goes to xAI and is kept 30 days. Remove the line if you don't want that.
+
+Tell me what you see and I'll record it. Then I'll ask before staging, committing or pushing. This session isn't in `PROMPTS.md` yet.
+
+**4. User:**
+
+> I verified that both cards showed the correct artwork from listing through trade completion, and that the placeholders and TCGplayer links returned with thumbnails off. I’ve left thumbnails set to False locally. Record the result in the verification notes and update PROMPTS.md. Rerun all five checks, scan the staged changes for secrets, then commit and push. Send me the commit hash and stop.
+
+### Summary
+
+- **Outcome:**
+  - **xAI terms review:** only xAI's developer security FAQ could be read. It says API requests are kept 30 days and not used for training without permission. The enterprise terms, privacy policy, DPA and enterprise FAQ returned HTTP 403, and the operator is named only "SpaceXSI". Claude paused before uploading, as asked.
+  - **LC-08 live scan:** the user chose to go ahead on the FAQ, treating the upload as kept 30 days. Claude made one live scan through the app's real views, using a separate test account (`lc08_scan_check`). Grok read OP07-109, all 11 printings were shown, and nothing was saved until Confirm, which saved 704647 once. Other collectors' entries were unchanged, by hash. The user's browser check passed. PRD open decision 3 stays open.
+  - **Thumbnails on the trading pages (PRD story 94):** with `LIVE_CARD_THUMBNAILS` on, each card that a trading page already shows gets its saved artwork. That covers browse listings, listing details, offers and the offer preview, and active and completed trades. The placeholder and View on TCGplayer link are the fallback. Text-only rows stay text. Visibility rules are unchanged, and the pages make no provider request.
+  - **Test isolation:** tests now ignore `.env`'s providers, keys and thumbnail setting (`TESTING` in `config/settings.py`), with a test that checks it.
+  - **Tests:** 258, up from 250. The user verified one trade in the browser, from listing to completion, with thumbnails on and off, and left thumbnails off locally.
+  - **Docs:** LC-08, PRD (open decision 3, story 94, Testing, change log), plan, README, HANDOFF, and two new verification notes.
+- **Deviations:**
+  - The user chose option 3 of Claude's four: go ahead on the FAQ as it stands, accepting 30-day retention, instead of reading the legal pages themselves or enabling Zero Data Retention first.
+  - The test-isolation fix wasn't requested. Claude made it because the five checks weren't safe to run with a live `.env`, and recorded it as a change found during the checks.
+  - "Offer selection" was read as the chosen-offer preview, which shows the card; the offer search result rows, which are text only, were left unchanged. Claude flagged this and offered artwork there as a follow-up.
+- **Sideways:**
+  - **Live requests from the test suite:** `.env` kept `VISION_PROVIDER=grok` after the user's LC-08 browser check. Nine scan tests that don't pin a provider used the real xAI key, and very likely sent real requests with the app's synthetic demo sample images in two full runs. Through `CATALOG_PROVIDER=tcgapi`, real TCG API searches were likely made too. The requests weren't counted. Claude spotted it from the failures (302 redirects only happen when a reading comes back), confirmed the cause, fixed it, and checked the fix with the live `.env` still in place.
+  - **Test mistakes:** a new test asserted that "thumbnail-fallback" was absent, but the page's `<noscript>` style names it (the same mistake as LC-07). The guard test first used `settings`, which `catalog/tests.py` imports as `django_settings`.
+
 ## 2026-12-08 — LC-07: optional live thumbnails, extended to My Collection and card details
 
 ### Transcript
@@ -35,7 +219,7 @@ Each entry has this shape:
 - **User messages:** copied word for word, as typed. The session started after `/clear`. Message 1 was pasted into the prompt.
 - **Claude's replies:** each turn's final reply, copied word for word. Left out are the short progress lines Claude wrote between tool calls (for example "Quick status: I've read the handoff…" and "That README section landed between the pricing bullets…").
 - **Left out:** tool calls and raw tool output, including the two scratch scripts Claude ran (the LC-07 live check and the render of the user's saved Luffy).
-- **Not included:** Claude's reply to message 3 (the commit report), which comes after this entry is written. It is appended below the summary once the commit is pushed.
+- **Added after commit `ac619a4`:** Claude's reply to message 3 (the commit report), appended below the summary at the user's request. It is not part of that commit.
 - **Privacy:** no API keys, card photos or private trade messages appeared in the conversation. The TCG API key was never printed. No local paths appear below.
 
 **1. User:**
@@ -148,6 +332,21 @@ Tell me what you see and I'll record it, then ask before staging or committing. 
   - **Test mistakes:** one test expected six "Image not shown" texts where its fixture gives five. Another asserted that "thumbnail-fallback" was absent, but the `<noscript>` style names it on every page. Ruff flagged a new `settings` import shadowed by an older test's loop variable.
   - **Misplaced README section:** it first landed between the pricing bullets and their paragraph, and was moved before "Checks".
   - **A stray tool call** to an unrelated publishing tool failed without changing anything.
+
+**Claude** (reply to message 3, added after commit `ac619a4`):
+
+I committed and pushed the change. The commit hash is **`ac619a4b2d6d138795da83896e91a94d48361cc6`** (short: `ac619a4`), and `main` is up to date with `origin/main`.
+
+**Before the commit:**
+- **Browser results recorded:** your result ("I verified that thumbnails work in both modes on My Collection and View card details.") is in `docs/verification/post-v1-live-thumbnails.md`, and the plan, PRD and HANDOFF mark the change complete.
+- **Five checks:** `check`, `makemigrations --check`, the tests (250), `ruff check` and `ruff format --check` all passed.
+- **Secret scan of the staged changes:** no API keys, tokens, `.env` values, local paths or personal email addresses, and neither real key value appears in the diff. No image or `.env` file was staged. The only matches were harmless: the mocked `test-key`, test passwords `"x"`, `select_token(...)` calls, a deliberately invalid `user:pass@example.com` URL in the URL-rule tests, and a decorator line.
+
+**What's in the commit:** the optional `LIVE_CARD_THUMBNAILS` setting and its tests, the docs (PRD story 93, LC-07, plan, README, HANDOFF and verification notes), and `PROMPTS.md` with this session's entry.
+
+**Two things to know:**
+- **An older log addition went in too:** last session's commit-report addition to the LC-06 entry had never been committed, so it's in this commit.
+- **This report is uncommitted:** it's appended to the log as you asked, without another commit.
 
 ## 2026-12-07 — LC-06: reference images for exact printings, then the View on TCGplayer link
 

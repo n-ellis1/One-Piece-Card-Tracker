@@ -8,7 +8,7 @@
 
   {# Only the listed card, its grade and the owner's username. Nothing else about the owner's collection. #}
   <section class="paper-panel listing">
-    {% include "collection/includes/card_summary.html" with card=listing.variant %}
+    {% include "collection/includes/card_summary.html" with card=listing.variant show_tcgplayer_link=True show_live_thumbnail=True %}
     <p class="listing-grade"><strong>Grade:</strong> {{ listing.grade_label }}</p>
     <p class="listing-owner"><strong>Listed by:</strong> {{ listing.owner.username }}{% if is_owner %} (you){% endif %}</p>
     <p class="listing-status"><strong>Status:</strong> <span class="stamp">{{ listing.status_label }}</span></p>
@@ -28,7 +28,7 @@
       <h2 id="accepted-heading">Accepted offer</h2>
       {# The same card layout as Pending offers: only the offered card, its grade and the maker's username. #}
       <div class="paper-panel offer-card accepted-offer" id="accepted-offer">
-        {% include "collection/includes/card_summary.html" with card=accepted_trade.maker_variant %}
+        {% include "collection/includes/card_summary.html" with card=accepted_trade.maker_variant show_tcgplayer_link=True show_live_thumbnail=True %}
         <div class="offer-meta">
           <p><strong>Grade:</strong> {{ accepted_trade.maker_grade_label }}</p>
           <p><strong>Offered by:</strong> {{ accepted_trade.maker.username }}</p>
@@ -54,7 +54,7 @@
         <ul class="offer-list">
           {% for offer in pending_offers %}
             <li class="paper-panel offer-card" id="offer-{{ offer.pk }}">
-              {% include "collection/includes/card_summary.html" with card=offer.variant %}
+              {% include "collection/includes/card_summary.html" with card=offer.variant show_tcgplayer_link=True show_live_thumbnail=True %}
               <div class="offer-meta">
                 <p><strong>Grade:</strong> {{ offer.grade_label }}</p>
                 <p><strong>Offered by:</strong> {{ offer.maker.username }}</p>
@@ -85,7 +85,7 @@
       {% if my_offer %}
         {# The same card layout the owner sees under Pending offers. #}
         <div class="paper-panel offer-card my-offer" id="my-pending-offer">
-          {% include "collection/includes/card_summary.html" with card=my_offer.variant %}
+          {% include "collection/includes/card_summary.html" with card=my_offer.variant show_tcgplayer_link=True show_live_thumbnail=True %}
           <div class="offer-meta">
             <p><strong>Grade:</strong> {{ my_offer.grade_label }}</p>
             <p><strong>Status:</strong> <span class="stamp">{{ my_offer.status_label }}</span></p>
@@ -146,7 +146,7 @@
               <h3 class="preview-heading">The card you're offering</h3>
               {# The same card layout the owner sees under Pending offers. #}
               <div class="offer-card offer-preview" id="offer-preview">
-                {% include "collection/includes/card_summary.html" with card=picker.picked.variant %}
+                {% include "collection/includes/card_summary.html" with card=picker.picked.variant show_tcgplayer_link=True show_live_thumbnail=True %}
                 <div class="offer-meta">
                   <p><strong>Grade:</strong> {{ picker.picked.grade_label }}</p>
                   <p>{{ picker.picked.free }} free</p>

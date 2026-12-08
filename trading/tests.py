@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -16,7 +16,13 @@ from catalog.models import PriceEstimate
 from collection.availability import free_copies
 from collection.grades import UNGRADED
 from collection.models import CollectionEntry
-from collection.tests import make_variant, message_texts
+from collection.tests import (
+    live_thumbnails,
+    make_variant,
+    message_texts,
+    tcgplayer_image,
+    tcgplayer_link,
+)
 
 from .models import Listing, Offer, Trade, TradeMessage
 from .services import (
@@ -2760,3 +2766,186 @@ class OverlappingReceiptTests(TransactionTestCase):
         )
         listing.refresh_from_db()
         self.assertEqual(listing.status, Listing.COMPLETED)
+
+
+TR_IMAGE = tcgplayer_image("564551")
+SHANKS_IMAGE = tcgplayer_image("454665")
+UNLISTED_IMAGE = tcgplayer_image("777777")
+HIDDEN_FALLBACK_LINK = '<p class="tcgplayer-link thumbnail-fallback" hidden>'
+VISIBLE_LINK = '<p class="tcgplayer-link">'
+
+
+@override_settings(
+    LIVE_CARD_THUMBNAILS=True,
+    CATALOG_PROVIDER="tcgapi",
+    PRICING_PROVIDER="tcgapi",
+    TCGAPI_KEY="test-key",
+)
+class TradingThumbnailTests(TestCase):
+    """Story 94: trading pages show each card's saved artwork, with the usual fallback.
+
+    Live providers are selected, but the network is stubbed to fail: opening a
+    trading page must never ask the catalog or pricing provider for anything.
+    Nami lists her Monkey.D.Luffy (TR); she also owns an unlisted card that no
+    one else should see. Usopp offers his Shanks (Parallel). Zoro is a third
+    collector.
+    """
+
+    def setUp(self):
+        patcher = mock.patch(
+            "catalog.providers.urllib.request.urlopen",
+            side_effect=AssertionError("a trading page made a provider request"),
+        )
+        self.urlopen = patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.owner = User.objects.create_user(username="nami", password="x")
+        self.maker = User.objects.create_user(username="usopp", password="x")
+        self.third = User.objects.create_user(username="zoro", password="x")
+        self.tr = self.live_variant("704647", "564551", "Monkey.D.Luffy (TR)", "OP07-109")
+        self.shanks = self.live_variant("455216", "454665", "Shanks (Parallel)", "OP01-120")
+        unlisted = self.live_variant("999001", "777777", "Nami (Unlisted)", "OP99-777")
+
+        listed = CollectionEntry.objects.create(owner=self.owner, variant=self.tr, quantity=1)
+        CollectionEntry.objects.create(owner=self.owner, variant=unlisted, quantity=1)
+        self.offered = CollectionEntry.objects.create(
+            owner=self.maker, variant=self.shanks, quantity=1
+        )
+        self.listing = Listing.objects.create(
+            owner=self.owner, variant=self.tr, grading_company=UNGRADED, grade="", entry=listed
+        )
+        self.owner_client = self.client_for(self.owner)
+        self.maker_client = self.client_for(self.maker)
+        self.third_client = self.client_for(self.third)
+
+    def tearDown(self):
+        self.urlopen.assert_not_called()
+
+    def live_variant(self, provider_id, tcgplayer_id, name, number, image=True):
+        return make_variant(
+            provider="tcgapi",
+            provider_id=provider_id,
+            tcgplayer_id=tcgplayer_id,
+            name=name,
+            number=number,
+            is_demo=False,
+            image_url=tcgplayer_image(tcgplayer_id) if image else "",
+        )
+
+    def client_for(self, user):
+        client = Client()
+        client.force_login(user)
+        return client
+
+    def listing_page(self, client, **params):
+        return client.get(reverse("trading:detail", args=[self.listing.pk]), params)
+
+    def make_offer(self):
+        return make_offer(self.maker, self.listing.pk, self.offered.pk)
+
+    def accept(self):
+        return accept_offer(self.owner, self.make_offer().pk)
+
+    def trade_page(self, client, trade):
+        return client.get(reverse("trades:detail", args=[trade.pk]))
+
+    def assert_artwork(self, page, images):
+        """Exactly these images, each with its placeholder and link hidden as the fallback."""
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(live_thumbnails(page), images)
+        self.assertContains(page, 'referrerpolicy="no-referrer"', count=len(images))
+        self.assertContains(
+            page, 'class="card-placeholder thumbnail-fallback" role="img"', count=len(images)
+        )
+        self.assertContains(page, HIDDEN_FALLBACK_LINK, count=len(images))
+        self.assertNotContains(page, UNLISTED_IMAGE)
+
+    def test_browse_listings_shows_the_listed_printings_artwork(self):
+        page = self.maker_client.get(reverse("trading:index"))
+
+        self.assert_artwork(page, [TR_IMAGE])
+        self.assertContains(page, 'alt="Catalog image of Monkey.D.Luffy (TR), OP07-109"')
+        self.assertContains(page, tcgplayer_link("564551"), count=1, html=True)
+
+    def test_listing_detail_and_the_chosen_offer_show_each_sides_artwork(self):
+        page = self.listing_page(self.maker_client)
+        self.assert_artwork(page, [TR_IMAGE])
+
+        # Choosing a card to offer (a GET) previews it with its artwork.
+        page = self.listing_page(self.maker_client, offer_q="Shanks", pick=self.offered.pk)
+        self.assert_artwork(page, [TR_IMAGE, SHANKS_IMAGE])
+        self.assertIn(SHANKS_IMAGE, section(page, "your-offer-heading"))
+
+    def test_a_pending_offer_shows_both_cards_to_each_collector(self):
+        self.make_offer()
+
+        maker_page = self.listing_page(self.maker_client)
+        self.assert_artwork(maker_page, [TR_IMAGE, SHANKS_IMAGE])
+        self.assertContains(maker_page, 'id="my-pending-offer"')
+
+        owner_page = self.listing_page(self.owner_client)
+        self.assert_artwork(owner_page, [TR_IMAGE, SHANKS_IMAGE])
+        self.assertIn(SHANKS_IMAGE, section(owner_page, "offers-heading"))
+
+    def test_an_accepted_trade_shows_both_cards_and_keeps_its_visibility_rules(self):
+        trade = self.accept()
+
+        self.assert_artwork(self.listing_page(self.owner_client), [TR_IMAGE, SHANKS_IMAGE])
+        for client in (self.owner_client, self.maker_client):
+            page = self.trade_page(client, trade)
+            self.assert_artwork(page, [TR_IMAGE, SHANKS_IMAGE])
+            self.assertIn(TR_IMAGE, section(page, "owner-card-heading"))
+            self.assertIn(SHANKS_IMAGE, section(page, "maker-card-heading"))
+
+        # A third collector still can't open the trade.
+        self.assertEqual(self.trade_page(self.third_client, trade).status_code, 404)
+
+    def test_a_completed_trade_shows_both_cards(self):
+        trade = self.accept()
+        for user in (self.owner, self.maker):
+            mark_sent(user, trade.pk)
+        for user in (self.owner, self.maker):
+            confirm_receipt(user, trade.pk)
+        trade.refresh_from_db()
+        self.assertEqual(trade.status, Trade.COMPLETED)
+
+        for client in (self.owner_client, self.maker_client):
+            self.assert_artwork(self.trade_page(client, trade), [TR_IMAGE, SHANKS_IMAGE])
+        self.assertEqual(self.trade_page(self.third_client, trade).status_code, 404)
+
+    def test_a_card_without_a_saved_image_keeps_the_placeholder_and_visible_link(self):
+        self.shanks.image_url = ""
+        self.shanks.save()
+        trade = self.accept()
+
+        page = self.trade_page(self.maker_client, trade)
+
+        self.assertEqual(live_thumbnails(page), [TR_IMAGE])
+        maker_side = section(page, "maker-card-heading")
+        self.assertIn("Image not shown", maker_side)
+        self.assertIn(VISIBLE_LINK, maker_side)
+        self.assertIn("https://www.tcgplayer.com/product/454665", maker_side)
+
+    @override_settings(LIVE_CARD_THUMBNAILS=False)
+    def test_with_thumbnails_off_trading_pages_show_placeholders_and_visible_links(self):
+        browse = self.maker_client.get(reverse("trading:index"))
+        preview = self.listing_page(self.maker_client, offer_q="Shanks", pick=self.offered.pk)
+        trade = self.accept()
+        pages = [
+            browse,
+            preview,
+            self.listing_page(self.owner_client),
+            self.trade_page(self.owner_client, trade),
+            self.trade_page(self.maker_client, trade),
+        ]
+
+        for page in pages:
+            self.assertEqual(live_thumbnails(page), [])
+            self.assertNotContains(page, 'thumbnail-fallback"')  # no hidden fallbacks
+            self.assertNotContains(page, TR_IMAGE)
+            self.assertNotContains(page, SHANKS_IMAGE)
+            self.assertContains(page, tcgplayer_link("564551"), count=1, html=True)
+        for page in pages[1:]:
+            self.assertContains(page, "Image not shown", count=2)
+            self.assertContains(page, VISIBLE_LINK, count=2)
+            self.assertContains(page, tcgplayer_link("454665"), count=1, html=True)

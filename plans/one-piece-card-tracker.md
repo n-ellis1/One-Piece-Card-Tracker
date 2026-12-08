@@ -18,6 +18,8 @@
   - **All 12 phases are complete.**
   - **After the final phase (2026-12-07): View on TCGplayer link (PRD story 92, LC-06).** A small follow-up outside the 12 phases. Live search results and the confirm page link to the exact printing's TCGplayer product page in a new tab. Placeholders stay. **Complete:** the user approved it in the browser. See [docs/verification/post-v1-tcgplayer-link.md](../docs/verification/post-v1-tcgplayer-link.md).
   - **After the final phase (2026-12-08): optional live thumbnails (PRD story 93, LC-07).** `LIVE_CARD_THUMBNAILS` in `.env`, off by default, shows each live printing's own catalog image on search results and the confirm page, and, after the user's first browser review, on My Collection and View card details from the saved image URL. The placeholder and View on TCGplayer link are the fallback. **Complete:** the user verified it in the browser in both modes. See [docs/verification/post-v1-live-thumbnails.md](../docs/verification/post-v1-live-thumbnails.md).
+  - **After the final phase (2026-12-08): first live Grok scan through the app (LC-08).** No behaviour change. One live scan of the cropped Luffy photo read OP07-109 and saved 704647 only after Confirm, for a test account. **Complete:** the user's browser check passed. See [docs/verification/post-v1-live-grok-scan.md](../docs/verification/post-v1-live-grok-scan.md).
+  - **After the final phase (2026-12-08): thumbnails on the trading pages (PRD story 94).** With `LIVE_CARD_THUMBNAILS` on, each card the trading pages already show gets its saved artwork, with the same fallback. Tests now also ignore `.env`'s providers and keys. **Complete:** the user verified one trade in the browser, from listing to completion, with thumbnails on and off. See [docs/verification/post-v1-trading-thumbnails.md](../docs/verification/post-v1-trading-thumbnails.md).
 - **Verification notes** go in `docs/verification/phase-NN.md`, one file per phase (agreed 2026-12-06).
 - **TDD pauses (user request, 2026-12-06):** from Phase 2 on, stop after each failing TDD test so the user can review it before the fix is written.
 - **Final revision before the planning commit (2026-12-03):**
@@ -98,7 +100,7 @@ Durable decisions that apply across all phases:
   - live provider results never come from or mix with the demo catalog
 
   The real OP07-109 results stay in the live provider notes only.
-- **Images:** tiles, candidates and card detail show a placeholder wherever a live catalog image can't be displayed. Images are never stored locally. Since LC-06, live candidates and the confirm page also link to the TCGplayer product page (story 92). Since LC-07, `LIVE_CARD_THUMBNAILS=True` (off by default) shows the printing's own image on live candidates, the confirm page, My Collection tiles and card detail instead, with the placeholder and link as the fallback (story 93).
+- **Images:** tiles, candidates and card detail show a placeholder wherever a live catalog image can't be displayed. Images are never stored locally. Since LC-06, live candidates and the confirm page also link to the TCGplayer product page (story 92). Since LC-07, `LIVE_CARD_THUMBNAILS=True` (off by default) shows the printing's own image on live candidates, the confirm page, My Collection tiles and card detail instead, with the placeholder and link as the fallback (story 93), and on the trading pages' cards (story 94).
 
 ---
 
