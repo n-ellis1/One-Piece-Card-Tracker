@@ -377,6 +377,85 @@ The script applied the pattern `\b(?:OP|ST|EB|PRB|P)\d{0,2}-\d{3}\b` to each sav
 
 ---
 
+## LC-05: the app's first live TCG API search (OP07-109), blocked by Cloudflare, then fixed
+
+- **Date:** 2026-12-07 local (2026-12-08 01:14 UTC for the diagnostic requests).
+- **Setup:** `.env` set to `CATALOG_PROVIDER=tcgapi` and `PRICING_PROVIDER=tcgapi`, with `VISION_PROVIDER` left on demo. `TCGAPI_KEY` was confirmed present (not empty, not the placeholder) by its length only. The key was never printed or logged.
+- **Card:** OP07-109, the Monkey.D.Luffy (TR) printing the user owns, previously matched to ID 704647.
+
+### What the user saw
+
+On a fresh non-demo account, a manual search for OP07-109 showed "The catalog returned HTTP 403. Try again later."
+
+### Diagnosis
+
+The app's request matched LC-01/LC-04 in every way but one:
+
+| | App (`TcgApiCatalogProvider`, before the fix) | LC-01 to LC-04a script |
+|---|---|---|
+| Endpoint | `GET https://api.tcgapi.dev/v1/search` | same |
+| Query | `q=OP07-109&game=one-piece-card-game&page=1` | same |
+| Authentication | `X-API-Key` header | same |
+| `Accept` | `application/json` | same |
+| `User-Agent` | not set, so urllib sent its default `Python-urllib/3.x` | `card-tracker-live-check` |
+
+The LC notes above didn't record the `User-Agent`. It was found in the original LC script.
+
+Two diagnostic requests were sent from a script outside the repo. They differed only in `User-Agent`, and the key was redacted from all output.
+
+- **A, sent as the app sent it:** HTTP 403 from Cloudflare (`Server: cloudflare`, ray `a667e964ba4052e4`). The sanitized body read:
+  - `"title":"Error 1010: Access denied"`, with `"error_code":1010` and `"error_name":"browser_signature_banned"`;
+  - "The site owner has blocked access based on your browser's signature.";
+  - `"retryable":false` and "Do not retry. Your user-agent has been banned…".
+
+  The request was stopped before it reached TCG API, so the key was not the problem and no quota was used.
+- **B, the same request with `User-Agent: card-tracker-live-check`:** HTTP 200, 11 rows, and `704647` appeared in the response. `X-RateLimit-Remaining` was 99, resetting at 2026-12-09 00:00 UTC.
+
+**Requests used: 1 counted (B).** A and the user's browser search were blocked by Cloudflare.
+
+### What TCG API documents about `User-Agent`
+
+Checked 2026-12-07:
+- **The docs say nothing about it.** Neither `User-Agent`, Cloudflare nor blocked clients appear in the [introduction](https://tcgapi.dev/introduction/), [authentication](https://tcgapi.dev/authentication/), [quick start](https://tcgapi.dev/quickstart/), [errors](https://tcgapi.dev/guides/errors/) or [rate limits](https://tcgapi.dev/guides/rate-limits/) pages. Their examples set only `X-API-Key`.
+- **The official SDKs accept one from the caller.** The [Python SDK](https://github.com/gordy-ftw/tcgapi-python) (`tcgapi/_transport.py`) and the [JS SDK](https://github.com/gordy-ftw/tcgapi-js) (`src/client.ts`) both send a `User-Agent` only when the caller supplies one, and set no format.
+- **So:** a caller-chosen `User-Agent` is supported, but no format is specified. The app uses the standard product/version form, `card-tracker/1.0`, which carries nothing personal.
+- **Not yet asked:** the format question and the Ray ID could go to TCG API support. The footer's "Support" link is a Cloudflare-obfuscated email address, which would need confirming first.
+
+### Fix (in the app)
+
+- **Requests:** `TcgApiCatalogProvider` now sends `User-Agent: card-tracker/1.0`. Live pricing refreshes use the same client. The key is sent only in `X-API-Key`. The Grok client is unchanged.
+- **401 and 403 now raise `ProviderRejected`,** which is not retryable:
+  - **HTTP 401:** "TCG API rejected the API key (HTTP 401). Check TCGAPI_KEY in .env, then restart the server."
+  - **HTTP 403:** "TCG API refused the request (HTTP 403, Cloudflare error 1010). Trying again won't help…"
+  - **Pages** leave out "Try again later" for these.
+  - **The server log** records only the status, Cloudflare's error code and the ray ID, each checked against a strict pattern. It never records the key or the response body.
+  - **A refused price refresh** shows its reason, keeps the last price and still waits 15 minutes.
+- **HTTP 429 is unchanged.**
+- **Tests:** the outgoing headers for both catalog search and pricing, the 401 and 403 messages and log contents, and the search page's wording. With the `User-Agent` line removed, both header tests fail.
+
+### End-to-end browser check
+
+**Passed (2026-12-08).** After the fix and a server restart, the user searched OP07-109 in the browser on a fresh non-demo account. The user reported:
+
+- **Search:** 11 printings.
+- **Saved:** Monkey.D.Luffy (TR) from Two Legends, Ungraded, quantity 1.
+- **My Collection:** $117.40 via TCG API as of 2026-12-08, with no Demo badge.
+- **Artwork:** the placeholder, as expected.
+
+A read-only database check then confirmed the save:
+
+- **Card variant:** `provider_id` **704647**, `tcgplayer_id` 564551, name "Monkey.D.Luffy (TR)", set "OP08: Two Legends", rarity TR, finish Foil, not demo.
+- **Collection entry:** one, held by the non-demo collector, Ungraded, quantity 1.
+- **Price estimate:** Ungraded, $117.40, as of 2026-12-08, source `tcgapi`, not demo.
+
+**Requests used:** 2 counted today, diagnostic B and the user's search. The confirmed card's price came from the search response, so saving it made no extra request.
+
+**ID stability (partial §9.1 step 3):** printing 704647 is the ID the user matched on 2026-12-03, and it came back unchanged on 2026-12-08. This covers one ID only, not the full LC-01/LC-02 rerun.
+
+**Live artwork:** kept as a separate follow-up. Placeholders stay.
+
+---
+
 ## Still to do for §9.1
 
 - **Japanese coverage (out of scope for the first version):** whether TCG API covers Japanese printings more broadly is unverified. Revisit only if the scope changes.

@@ -6,7 +6,9 @@ import urllib.error
 from decimal import Decimal
 from unittest import mock
 
-from django.test import SimpleTestCase, override_settings
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
 
 from . import demo_scans
 from .models import CardVariant
@@ -20,9 +22,11 @@ from .pricing import (
     parse_price,
 )
 from .providers import (
+    USER_AGENT,
     DemoCatalogProvider,
     ProviderError,
     ProviderNotConfigured,
+    ProviderRejected,
     TcgApiCatalogProvider,
     get_catalog_provider,
 )
@@ -127,11 +131,127 @@ class TcgApiClientTests(SimpleTestCase):
 
     def test_quota_and_network_errors_become_provider_errors(self, urlopen):
         urlopen.side_effect = urllib.error.HTTPError("url", 429, "Too Many", {}, None)
-        with self.assertRaisesRegex(ProviderError, "daily request limit"):
+        with self.assertRaisesRegex(ProviderError, "daily request limit") as raised:
             TcgApiCatalogProvider("test-key").search("OP07-109")
+        # The 429 behaviour is unchanged: worth trying again later.
+        self.assertNotIsInstance(raised.exception, ProviderRejected)
+        self.assertTrue(raised.exception.retryable)
         urlopen.side_effect = urllib.error.URLError("down")
         with self.assertRaisesRegex(ProviderError, "couldn't be reached"):
             TcgApiCatalogProvider("test-key").search("OP07-109")
+
+
+SECRET_KEY_VALUE = "tcgapi-secret-for-tests"
+
+# The body Cloudflare returned in LC-05 (shortened), with a made-up ray ID.
+CLOUDFLARE_1010 = {
+    "title": "Error 1010: Access denied",
+    "status": 403,
+    "detail": "The site owner has blocked access based on your browser's signature.",
+    "error_code": 1010,
+    "error_name": "browser_signature_banned",
+    "ray_id": "0123abcd4567ef89",
+    "retryable": False,
+}
+
+
+def refused(code, payload=None):
+    body = io.BytesIO(json.dumps(payload).encode()) if payload is not None else io.BytesIO()
+    return urllib.error.HTTPError("url", code, "Refused", {}, body)
+
+
+def assert_key_only_in_x_api_key(test, request):
+    """The key is sent once, in X-API-Key, and nowhere else in the request."""
+    test.assertEqual(request.get_header("X-api-key"), SECRET_KEY_VALUE)
+    test.assertNotIn(SECRET_KEY_VALUE, request.full_url)
+    for name, value in request.header_items():
+        if name.lower() != "x-api-key":
+            test.assertNotIn(SECRET_KEY_VALUE, value, name)
+    # An explicit, app-identifying User-Agent; never urllib's default, which
+    # Cloudflare blocks (LC-05).
+    test.assertEqual(request.get_header("User-agent"), USER_AGENT)
+    test.assertNotIn("Python-urllib", request.get_header("User-agent"))
+
+
+@mock.patch("catalog.providers.urllib.request.urlopen")
+class TcgApiRequestHeaderTests(SimpleTestCase):
+    def test_catalog_search_sends_the_user_agent_and_the_key_only_in_x_api_key(self, urlopen):
+        urlopen.return_value = fake_response(TCGAPI_RESPONSE)
+        TcgApiCatalogProvider(SECRET_KEY_VALUE).search("OP07-109")
+        assert_key_only_in_x_api_key(self, urlopen.call_args.args[0])
+
+    def test_pricing_refresh_sends_the_user_agent_and_the_key_only_in_x_api_key(self, urlopen):
+        urlopen.return_value = fake_response(TCGAPI_RESPONSE)
+        TcgApiPricingProvider(SECRET_KEY_VALUE).ungraded_price(unsaved_variant())
+        assert_key_only_in_x_api_key(self, urlopen.call_args.args[0])
+
+
+@mock.patch("catalog.providers.urllib.request.urlopen")
+class TcgApiRefusalTests(SimpleTestCase):
+    def test_a_cloudflare_403_is_not_retryable_and_names_its_error_code(self, urlopen):
+        for search in (
+            lambda: TcgApiCatalogProvider(SECRET_KEY_VALUE).search("OP07-109"),
+            lambda: TcgApiPricingProvider(SECRET_KEY_VALUE).ungraded_price(unsaved_variant()),
+        ):
+            urlopen.side_effect = refused(403, CLOUDFLARE_1010)
+            with self.assertLogs("catalog.providers", "WARNING") as logs:
+                with self.assertRaises(ProviderRejected) as raised:
+                    search()
+            message = str(raised.exception)
+            self.assertIn("HTTP 403, Cloudflare error 1010", message)
+            self.assertIn("Trying again won't help", message)
+            self.assertFalse(raised.exception.retryable)
+            logged = "\n".join(logs.output)
+            self.assertIn("HTTP 403, Cloudflare error 1010, ray 0123abcd4567ef89", logged)
+            # Neither the key nor the raw response body reaches the logs or the message.
+            for text in (logged, message):
+                self.assertNotIn(SECRET_KEY_VALUE, text)
+                self.assertNotIn("Access denied", text)
+                self.assertNotIn("browser_signature_banned", text)
+
+    def test_a_401_points_at_the_key_setting(self, urlopen):
+        urlopen.side_effect = refused(401, {"error": "Invalid API key"})
+        with self.assertLogs("catalog.providers", "WARNING") as logs:
+            with self.assertRaisesRegex(ProviderRejected, "HTTP 401.*TCGAPI_KEY"):
+                TcgApiCatalogProvider(SECRET_KEY_VALUE).search("OP07-109")
+        self.assertIn("HTTP 401, Cloudflare error none, ray none", logs.output[0])
+        self.assertNotIn("Invalid API key", logs.output[0])
+
+    def test_an_unreadable_or_odd_error_body_logs_only_validated_values(self, urlopen):
+        odd = {"error_code": "1010; rm -rf", "ray_id": "<script>"}
+        for failure in (refused(403), refused(403, odd)):
+            urlopen.side_effect = failure
+            with self.assertLogs("catalog.providers", "WARNING") as logs:
+                with self.assertRaisesRegex(ProviderRejected, r"HTTP 403\)"):
+                    TcgApiCatalogProvider(SECRET_KEY_VALUE).search("OP07-109")
+            self.assertIn("Cloudflare error none, ray none", logs.output[0])
+            self.assertNotIn("script", logs.output[0])
+
+
+@override_settings(CATALOG_PROVIDER="tcgapi", TCGAPI_KEY=SECRET_KEY_VALUE)
+@mock.patch("catalog.providers.urllib.request.urlopen")
+class TcgApiErrorPageTests(TestCase):
+    def setUp(self):
+        user = get_user_model().objects.create_user(username="robin", password="x")
+        self.client.force_login(user)
+
+    def search_page(self):
+        return self.client.get(reverse("collection:search"), {"q": "OP07-109"})
+
+    def test_a_refused_search_doesnt_say_try_again_later(self, urlopen):
+        urlopen.side_effect = refused(403, CLOUDFLARE_1010)
+        with self.assertLogs("catalog.providers", "WARNING"):
+            response = self.search_page()
+        self.assertContains(
+            response, "TCG API refused the request (HTTP 403, Cloudflare error 1010)"
+        )
+        self.assertNotContains(response, "Try again later")
+        self.assertNotContains(response, SECRET_KEY_VALUE)
+
+    def test_the_daily_limit_still_says_try_again_later(self, urlopen):
+        urlopen.side_effect = urllib.error.HTTPError("url", 429, "Too Many", {}, None)
+        response = self.search_page()
+        self.assertContains(response, "daily request limit has been reached. Try again later.")
 
 
 def unsaved_variant(**overrides):

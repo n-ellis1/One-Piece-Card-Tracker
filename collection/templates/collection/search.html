@@ -19,7 +19,7 @@
   </form>
 
   {% if provider_error %}
-    <p class="notice" role="alert"><strong>Error:</strong> {{ provider_error }} Try again later.</p>
+    <p class="notice" role="alert"><strong>Error:</strong> {{ provider_error }}{% if provider_error_retryable %} Try again later.{% endif %}</p>
   {% endif %}
 
   {% if results is not None %}

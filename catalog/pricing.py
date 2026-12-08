@@ -245,9 +245,13 @@ def refresh_if_due(entry, now=None):
         return RefreshResult(estimate, "not_configured", str(error))
     try:
         quote = provider.ungraded_price(entry.variant)
-    except ProviderError:
+    except ProviderError as error:
         estimate = record_failed_attempt(entry.variant, now)
-        return RefreshResult(estimate, "failed", _failed_message(estimate))
+        message = _failed_message(estimate)
+        if not error.retryable:
+            # A refused request (401 or 403) says why, instead of only "just now".
+            message = f"{error} {message}"
+        return RefreshResult(estimate, "failed", message)
 
     estimate = record_ungraded_success(
         entry.variant,

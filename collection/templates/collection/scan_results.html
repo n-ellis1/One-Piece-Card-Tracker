@@ -25,7 +25,7 @@
   {% endif %}
 
   {% if provider_error %}
-    <p class="notice" role="alert"><strong>Error:</strong> {{ provider_error }} Try again later, or use manual search.</p>
+    <p class="notice" role="alert"><strong>Error:</strong> {{ provider_error }}{% if provider_error_retryable %} Try again later, or use manual search.{% endif %}</p>
   {% endif %}
 
   {% if codes|length > 1 %}

@@ -93,6 +93,7 @@ def search(request):
             context["setup_error"] = str(error)
         except ProviderError as error:
             context["provider_error"] = str(error)
+            context["provider_error_retryable"] = error.retryable
         else:
             context["provider_label"] = PROVIDER_LABELS.get(provider.name, provider.name)
             context["results"] = [
@@ -225,6 +226,7 @@ def scan_results(request):
             context["setup_error"] = str(error)
         except ProviderError as error:
             context["provider_error"] = str(error)
+            context["provider_error_retryable"] = error.retryable
         else:
             # Every row for the code is shown. Scan hints never filter or hide a candidate.
             context["provider_label"] = PROVIDER_LABELS.get(catalog.name, catalog.name)

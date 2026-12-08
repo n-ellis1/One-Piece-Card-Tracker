@@ -23,7 +23,7 @@ from catalog import demo_scans
 from catalog import tests as catalog_tests
 from catalog.models import CardVariant, PriceEstimate
 from catalog.pricing import PriceQuote
-from catalog.providers import ProviderError
+from catalog.providers import ProviderError, ProviderRejected
 from catalog.uploads import MAX_SCAN_BYTES
 from catalog.vision import ScanReading
 
@@ -1245,6 +1245,25 @@ class FailedRefreshTests(PricingDetailTestCase):
 
         self.open_detail(entry)
         self.assertEqual(self.fake.calls, ["never"])
+
+    def test_a_refused_refresh_says_why_and_keeps_the_last_price(self):
+        entry = self.entry_with(
+            "refused",
+            price=Decimal("1.00"),
+            as_of=datetime.date(2026, 11, 1),
+            checked_ago=datetime.timedelta(hours=25),
+        )
+        self.fake.ungraded_price = mock.Mock(
+            side_effect=ProviderRejected("TCG API refused the request (HTTP 403).")
+        )
+
+        page = self.open_detail(entry)
+
+        self.assertContains(page, "TCG API refused the request (HTTP 403).")
+        self.assertContains(page, "$1.00")
+        self.assertContains(page, "Pricing data via TCG API, as of 2026-11-01")
+        estimate = PriceEstimate.objects.get(variant=entry.variant)
+        self.assertIsNotNone(estimate.last_attempt_at)  # the 15-minute wait still applies
 
 
 class GradedEntriesNeverRefreshTests(PricingDetailTestCase):

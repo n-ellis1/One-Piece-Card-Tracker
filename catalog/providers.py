@@ -6,6 +6,8 @@ message and never falls back to demo data.
 """
 
 import json
+import logging
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,6 +21,15 @@ from .images import display_image_url
 DEMO = "demo"
 TCGAPI = "tcgapi"
 
+logger = logging.getLogger(__name__)
+
+# Cloudflare in front of api.tcgapi.dev blocks urllib's default User-Agent
+# ("Python-urllib/3.x") with error 1010 (LC-05). TCG API's docs set no format,
+# and its official SDKs send whatever User-Agent the caller supplies, so this
+# names the app as a product/version token (RFC 9110). It carries nothing
+# personal.
+USER_AGENT = "card-tracker/1.0"
+
 
 class ProviderNotConfigured(Exception):
     """A real provider is selected but its key or setting is missing."""
@@ -26,6 +37,36 @@ class ProviderNotConfigured(Exception):
 
 class ProviderError(Exception):
     """The provider couldn't answer (network error, quota, bad response)."""
+
+    # Whether trying again later might work. Pages add "Try again later" only then.
+    retryable = True
+
+
+class ProviderRejected(ProviderError):
+    """The provider refused the request (HTTP 401 or 403). Retrying won't help."""
+
+    retryable = False
+
+
+def _rejection_detail(error):
+    """Cloudflare's error code and ray ID from a refused response, if present.
+
+    Only these two values are kept, each checked against a strict pattern; the
+    raw body is never logged or shown, and the request's key is never read.
+    """
+    code = ray = None
+    try:
+        body = json.loads(error.read(4096).decode("utf-8", "replace"))
+        if isinstance(body, dict):
+            code = body.get("error_code")
+            ray = body.get("ray_id")
+    except (ValueError, OSError, AttributeError):
+        pass
+    if ray is None and error.headers is not None:
+        ray = error.headers.get("CF-RAY")
+    code = str(code) if code is not None and re.fullmatch(r"\d{1,5}", str(code)) else None
+    ray = str(ray) if ray is not None and re.fullmatch(r"[A-Za-z0-9-]{1,40}", str(ray)) else None
+    return code, ray
 
 
 @dataclass(frozen=True)
@@ -94,7 +135,11 @@ class TcgApiCatalogProvider:
         params = urllib.parse.urlencode({"q": query, "game": self.game, "page": 1})
         request = urllib.request.Request(
             f"{self.base_url}?{params}",
-            headers={"X-API-Key": self.api_key, "Accept": "application/json"},
+            headers={
+                "X-API-Key": self.api_key,
+                "Accept": "application/json",
+                "User-Agent": USER_AGENT,
+            },
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
@@ -102,10 +147,32 @@ class TcgApiCatalogProvider:
         except urllib.error.HTTPError as error:
             if error.code == 429:
                 raise ProviderError("The catalog's daily request limit has been reached.") from None
+            if error.code in (401, 403):
+                raise self._rejected(error) from None
             raise ProviderError(f"The catalog returned HTTP {error.code}.") from None
         except (urllib.error.URLError, TimeoutError, ValueError):
             raise ProviderError("The catalog couldn't be reached.") from None
         return [self.map_row(row) for row in payload.get("data", [])]
+
+    @staticmethod
+    def _rejected(error):
+        code, ray = _rejection_detail(error)
+        logger.warning(
+            "TCG API refused a request: HTTP %s, Cloudflare error %s, ray %s",
+            error.code,
+            code or "none",
+            ray or "none",
+        )
+        if error.code == 401:
+            return ProviderRejected(
+                "TCG API rejected the API key (HTTP 401). Check TCGAPI_KEY in .env, "
+                "then restart the server."
+            )
+        cloudflare = f", Cloudflare error {code}" if code else ""
+        return ProviderRejected(
+            f"TCG API refused the request (HTTP 403{cloudflare}). Trying again won't help. "
+            "Check the TCG API setup; the server log has the provider's error code and ray ID."
+        )
 
     @staticmethod
     def map_row(row):

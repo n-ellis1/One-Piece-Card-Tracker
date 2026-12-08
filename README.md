@@ -82,7 +82,7 @@ To try the access rules as a third collector, sign up a new account. If that acc
 `CATALOG_PROVIDER` in `.env` chooses the card catalog:
 
 - `demo` (the default in `.env.example`): a small fictional catalog with self-made mock card images. It needs no API key. Try searching for `OP99-001` or `Redbeard`.
-- `tcgapi`: the TCG API Free plan (English printings only). It needs `TCGAPI_KEY`. If the key is missing, or still the placeholder, the search page shows a setup message. The app never falls back to demo data.
+- `tcgapi`: the TCG API Free plan (English printings only). It needs `TCGAPI_KEY`. If the key is missing, or still the placeholder, the search page shows a setup message. The app never falls back to demo data. Requests send `User-Agent: card-tracker/1.0`, because Cloudflare in front of TCG API blocks Python's default one ([LC-05](docs/research/live-provider-checks.md)). If TCG API rejects the key (HTTP 401) or refuses the request (HTTP 403), the page says so instead of "Try again later", and the server log records only the status, Cloudflare's error code and the ray ID.
 
 `VISION_PROVIDER` in `.env` chooses the card scanner used by **Scan a card**:
 
@@ -154,7 +154,7 @@ Scope changes are recorded in the [PRD's change log](prd/one-piece-card-tracker.
 
 - Password reset by email is out of scope. An admin can reset a password in Django admin.
 - An entry's grade can't be edited in place. To record a graded card, remove one Ungraded copy and add it again at its grade.
-- The live TCG API catalog and pricing clients haven't been checked against a real response yet. They are tested against mocked ones. Demo mode needs no key.
+- The live TCG API catalog and pricing were checked end to end once ([LC-05](docs/research/live-provider-checks.md), 2026-12-08). One real card (OP07-109, Monkey.D.Luffy (TR)) was searched, confirmed and saved with its TCG API price. Automated tests still use mocked responses, and demo mode needs no key.
 - Graded price estimates aren't available. TCG API Free has no graded prices, and paid sources are out of scope, so graded entries show "No graded estimate available".
 - Each live price refresh uses one TCG API request (a search by card number), out of the Free plan's 100 a day.
 - The Grok scanner client hasn't been run against the live service from the app yet. It is tested against mocked responses, and Phase 3 was verified in demo mode. A live check is pending, after a review of xAI's data retention terms.
